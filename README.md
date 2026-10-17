@@ -1,2 +1,46 @@
-# UH-JOURNAL
-UNDERGRADUATE HUB JOURNAL
+# Undergraduate Hub Journal
+
+A free, community-driven digital magazine for stories, articles, opinions, experiences, and creative writing.
+
+## Stack
+
+- React, Vite, and TypeScript
+- React Router for client-side navigation
+- Supabase for PostgreSQL, Auth, and Storage
+- Vercel for frontend hosting
+
+## Local development
+
+Prerequisites: Node.js 20.19+ or 22.12+ and npm.
+
+1. Install dependencies with `npm install`.
+2. Copy `.env.example` to `.env.local` and add a dedicated Journal Supabase project URL and publishable/anonymous key when one is ready. The app can run without Supabase configuration.
+3. Set `VITE_SITE_URL` to the Journal's confirmed public origin when one is configured; leave it blank locally to omit canonical URLs.
+4. Start Vite with `npm run dev`.
+
+Useful checks:
+
+- `npm run typecheck` checks the TypeScript project.
+- `npm run build` creates the production bundle in `dist/`.
+- `npm run preview` serves the production bundle locally.
+
+Do not put a Supabase service-role key in any `VITE_` variable. Values with the `VITE_` prefix are included in browser code. Apply the versioned database migrations in `supabase/migrations/` to the dedicated Journal project before using article search, profile management, or private image storage.
+
+## Routes
+
+- `/` magazine homepage
+- `/articles` public article discovery and search
+- `/articles/:slug` article detail
+- `/categories` categories
+- `/categories/:slug` category articles
+- `/authors/:username` public author profile
+- `/about`, `/contact`, `/privacy`, `/terms` information pages
+- `/login` member sign-in and password recovery
+- `/signup` member registration
+- `/profile` protected member profile and photo management
+- `/reset-password` password recovery callback
+- `/write` article editor placeholder
+
+The public reading pages use Supabase when configured. The article editor, article publishing workflow, and report submission are still future tasks. Some legal/contact text is explicitly marked incomplete. See [Supabase database setup](supabase/README.md) for required migrations and Auth provider settings.
+
+The Vercel `/robots.txt` and `/sitemap.xml` handlers use the public Supabase key and published/public RLS queries. Set `VITE_SITE_URL` in Vercel's runtime environment as well as its build environment. Article metadata is updated in the browser; social crawlers that do not execute JavaScript may need a prerendering layer before launch.

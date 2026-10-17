@@ -1,0 +1,24 @@
+export type VercelRequest = { method?: string };
+
+export type VercelResponse = {
+  setHeader: (name: string, value: string) => void;
+  status: (code: number) => VercelResponse;
+  send: (body: string) => void;
+};
+
+export function getSiteOrigin() {
+  const configured = process.env.VITE_SITE_URL?.trim();
+  if (!configured) return null;
+  try {
+    const parsed = new URL(configured);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function methodNotAllowed(response: VercelResponse) {
+  response.setHeader("Allow", "GET, HEAD");
+  response.status(405).send("Method not allowed");
+}
