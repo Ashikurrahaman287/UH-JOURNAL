@@ -38,8 +38,8 @@ export default function App() {
           </Route>
           <Route element={<RequireAuth />}>
             <Route path="profile" element={<ProfilePage />} />
+            <Route path="write" element={<WritePage />} />
           </Route>
-          <Route path="write" element={<WritePage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>

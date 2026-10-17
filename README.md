@@ -24,6 +24,8 @@ Useful checks:
 - `npm run build` creates the production bundle in `dist/`.
 - `npm run preview` serves the production bundle locally.
 
+The article editor uses Tiptap and stores structured JSON in the existing `articles.content` column. Save a draft before uploading a cover or inline image; the editor writes to the private `article-images` bucket and registers inline images with `article_media`. The design tokens in `src/styles.css` use the official Undergraduate Hub navy, royal blue, and white palette.
+
 Do not put a Supabase service-role key in any `VITE_` variable. Values with the `VITE_` prefix are included in browser code. Apply the versioned database migrations in `supabase/migrations/` to the dedicated Journal project before using article search, profile management, or private image storage.
 
 ## Routes
@@ -39,8 +41,8 @@ Do not put a Supabase service-role key in any `VITE_` variable. Values with the 
 - `/signup` member registration
 - `/profile` protected member profile and photo management
 - `/reset-password` password recovery callback
-- `/write` article editor placeholder
+- `/write` protected article editor, drafts, preview, and publishing
 
-The public reading pages use Supabase when configured. The article editor, article publishing workflow, and report submission are still future tasks. Some legal/contact text is explicitly marked incomplete. See [Supabase database setup](supabase/README.md) for required migrations and Auth provider settings.
+The public reading pages and member article editor use Supabase when configured. Report submission and administrator moderation remain future tasks. Some legal/contact text is explicitly marked incomplete. See [Supabase database setup](supabase/README.md) for required migrations and Auth provider settings.
 
 The Vercel `/robots.txt` and `/sitemap.xml` handlers use the public Supabase key and published/public RLS queries. Set `VITE_SITE_URL` in Vercel's runtime environment as well as its build environment. Article metadata is updated in the browser; social crawlers that do not execute JavaScript may need a prerendering layer before launch.
