@@ -1,4 +1,4 @@
-# Undergraduate Hub Journal 
+# Undergraduate Hub Journal - Waiting for Premium VsCODE
 
 A free, community-driven digital magazine for stories, articles, opinions, experiences, and creative writing.
 
