@@ -42,7 +42,8 @@ Do not put a Supabase service-role key in any `VITE_` variable. Values with the 
 - `/profile` protected member profile and photo management
 - `/reset-password` password recovery callback
 - `/write` protected article editor, drafts, preview, and publishing
+- `/admin` role-protected article-report and moderation dashboard
 
-The public reading pages and member article editor use Supabase when configured. Report submission and administrator moderation remain future tasks. Some legal/contact text is explicitly marked incomplete. See [Supabase database setup](supabase/README.md) for required migrations and Auth provider settings.
+The public reading pages, member article editor, article reporting, and administrator moderation dashboard use Supabase when configured. Some legal/contact text is explicitly marked incomplete and must be reviewed before public launch. See [Supabase database setup](supabase/README.md) for required migrations and Auth provider settings.
 
 The Vercel `/robots.txt` and `/sitemap.xml` handlers use the public Supabase key and published/public RLS queries. Set `VITE_SITE_URL` in Vercel's runtime environment as well as its build environment. Article metadata is updated in the browser; social crawlers that do not execute JavaScript may need a prerendering layer before launch.

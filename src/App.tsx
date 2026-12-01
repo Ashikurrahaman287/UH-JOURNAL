@@ -1,6 +1,6 @@
 import { Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./lib/AuthContext";
-import { RedirectAuthenticatedMember, RequireAuth } from "./components/AuthRoutes";
+import { RedirectAuthenticatedMember, RequireAdmin, RequireAuth } from "./components/AuthRoutes";
 import { SiteLayout } from "./components/SiteLayout";
 import { ArticlePage } from "./pages/ArticlePage";
 import { ArticlesPage } from "./pages/ArticlesPage";
@@ -15,6 +15,7 @@ import { ProfilePage } from "./pages/ProfilePage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { SignupPage } from "./pages/SignupPage";
 import { WritePage } from "./pages/WritePage";
+import { AdminPage } from "./pages/AdminPage";
 
 export default function App() {
   return (
@@ -39,6 +40,9 @@ export default function App() {
           <Route element={<RequireAuth />}>
             <Route path="profile" element={<ProfilePage />} />
             <Route path="write" element={<WritePage />} />
+          </Route>
+          <Route element={<RequireAdmin />}>
+            <Route path="admin" element={<AdminPage />} />
           </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Route>

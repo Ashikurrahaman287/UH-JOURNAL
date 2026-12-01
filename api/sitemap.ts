@@ -4,6 +4,10 @@ import { getSiteOrigin, methodNotAllowed, type VercelRequest, type VercelRespons
 const pageSize = 1000;
 const maximumUrls = 50000;
 
+type ArticleSitemapRow = { slug: string; published_at: string };
+type CategorySitemapRow = { slug: string };
+type AuthorSitemapRow = { username: string };
+
 function escapeXml(value: string) {
   const replacements: Record<string, string> = {
     "<": "&lt;",
@@ -57,7 +61,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
         .order("published_at", { ascending: false })
         .range(offset, offset + pageSize - 1);
       if (error) throw error;
-      const rows = data ?? [];
+      const rows = (data ?? []) as unknown as ArticleSitemapRow[];
       for (const article of rows) {
         urls.push({
           location: `${siteOrigin}/articles/${encodeURIComponent(article.slug)}`,
@@ -73,7 +77,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
       .eq("is_active", true)
       .limit(1000);
     if (categoryError) throw categoryError;
-    for (const category of categories ?? []) {
+    for (const category of (categories ?? []) as unknown as CategorySitemapRow[]) {
       urls.push({ location: `${siteOrigin}/categories/${encodeURIComponent(category.slug)}` });
     }
 
@@ -83,7 +87,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
         .select("username")
         .range(offset, offset + pageSize - 1);
       if (error) throw error;
-      const rows = data ?? [];
+      const rows = (data ?? []) as unknown as AuthorSitemapRow[];
       for (const author of rows) {
         urls.push({ location: `${siteOrigin}/authors/${encodeURIComponent(author.username)}` });
       }

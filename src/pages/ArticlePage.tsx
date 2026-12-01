@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArticleCard } from "../components/ArticleCard";
 import { Button } from "../components/Button";
@@ -11,11 +11,16 @@ import { usePageMeta } from "../lib/usePageMeta";
 
 export function ArticlePage() {
   const { slug = "" } = useParams();
-  const { client } = useAuth();
+  const { client, user } = useAuth();
   const [article, setArticle] = useState<ArticleDetail | null>(null);
   const [related, setRelated] = useState<ArticleSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [reportReason, setReportReason] = useState("spam_or_advertising");
+  const [reportExplanation, setReportExplanation] = useState("");
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportMessage, setReportMessage] = useState("");
+  const [reportError, setReportError] = useState("");
   const requestNumber = useRef(0);
   const authorName = article?.author?.display_name || (article?.author?.username ? `@${article.author.username}` : "Community author");
 
@@ -79,6 +84,35 @@ export function ArticlePage() {
   } : null;
   const structuredData = structuredArticle ? JSON.stringify(structuredArticle).replace(/</g, "\\u003c") : "";
 
+  async function submitReport(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!client || !user || !article) return;
+    setReportBusy(true);
+    setReportError("");
+    setReportMessage("");
+    const explanation = reportExplanation.trim();
+    if (explanation && explanation.length > 2000) {
+      setReportError("The report details must be 2,000 characters or fewer.");
+      setReportBusy(false);
+      return;
+    }
+    const { error: insertError } = await client.from("article_reports").insert({
+      article_id: article.id,
+      reporter_id: user.id,
+      reason: reportReason,
+      explanation: explanation || null,
+    });
+    if (insertError) {
+      setReportError(insertError.code === "23505"
+        ? "You have already reported this article."
+        : "The report could not be submitted. Please try again.");
+    } else {
+      setReportMessage("Thank you. Your report is now in the moderation queue.");
+      setReportExplanation("");
+    }
+    setReportBusy(false);
+  }
+
   return (
     <>
       {structuredData && <script type="application/ld+json">{structuredData}</script>}
@@ -116,10 +150,29 @@ export function ArticlePage() {
                     <section className="article-report-section" aria-labelledby="report-title">
                       <div>
                         <h2 id="report-title">See a concern?</h2>
-                        <p>Article reporting is being prepared and is not available yet.</p>
+                        <p>Report content that may violate the Journal's publishing standards.</p>
                       </div>
-                      <Button type="button" variant="secondary" disabled aria-describedby="report-dependency">Report article</Button>
-                      <span className="visually-hidden" id="report-dependency">Report submission will be added in Task 08. This button does not submit a report.</span>
+                      {user
+                        ? <form className="article-report-form" onSubmit={submitReport}>
+                            <label htmlFor="report-reason">Concern</label>
+                            <select id="report-reason" value={reportReason} onChange={(event) => setReportReason(event.target.value)} disabled={reportBusy}>
+                              <option value="spam_or_advertising">Spam or advertising</option>
+                              <option value="scam_or_phishing">Scam or phishing</option>
+                              <option value="harassment_or_abusive_content">Harassment or abusive content</option>
+                              <option value="hate_or_threatening_content">Hate or threatening content</option>
+                              <option value="copyright_concern">Copyright concern</option>
+                              <option value="misleading_information">Misleading information</option>
+                              <option value="other">Other</option>
+                            </select>
+                            <label htmlFor="report-details">Details (optional)</label>
+                            <textarea id="report-details" rows={4} maxLength={2000} value={reportExplanation} onChange={(event) => setReportExplanation(event.target.value)} disabled={reportBusy} />
+                            {reportError && <StatusMessage variant="error">{reportError}</StatusMessage>}
+                            {reportMessage && <StatusMessage>{reportMessage}</StatusMessage>}
+                            <Button type="submit" variant="secondary" disabled={reportBusy}>{reportBusy ? "Submitting…" : "Submit report"}</Button>
+                          </form>
+                        : <div className="article-report-login">
+                            <p><Link className="text-link" to="/login" state={{ from: `/articles/${encodeURIComponent(article.slug)}` }}>Sign in</Link> to submit a report.</p>
+                          </div>}
                     </section>
 
                     {related.length > 0 && <section className="article-related-section" aria-labelledby="related-title">

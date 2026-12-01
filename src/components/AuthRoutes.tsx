@@ -29,3 +29,19 @@ export function RedirectAuthenticatedMember() {
   }
   return user ? <Navigate to={destination} replace /> : <Outlet />;
 }
+
+export function RequireAdmin() {
+  const { loading, user, isAdmin } = useAuth();
+  const location = useLocation();
+
+  if (loading) {
+    return <section className="page-container page-section narrow-shell"><StatusMessage variant="loading">Checking administrator access…</StatusMessage></section>;
+  }
+  if (!user) {
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  }
+  if (!isAdmin) {
+    return <section className="page-container page-section narrow-shell"><StatusMessage variant="error">You do not have permission to open the moderation dashboard.</StatusMessage></section>;
+  }
+  return <Outlet />;
+}

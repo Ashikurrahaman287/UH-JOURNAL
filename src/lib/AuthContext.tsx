@@ -13,6 +13,7 @@ type AuthContextValue = {
   session: Session | null;
   user: User | null;
   loading: boolean;
+  isAdmin: boolean;
   authError: string | null;
   signOut: () => Promise<string | null>;
 };
@@ -24,6 +25,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(Boolean(client));
+  const [isAdmin, setIsAdmin] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -31,11 +33,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let mounted = true;
     let authEventHandled = false;
+    const refreshRole = async (nextSession: Session | null) => {
+      if (!nextSession?.user) {
+        if (mounted) setIsAdmin(false);
+        return;
+      }
+      const { data } = await client.rpc("has_role", {
+        _user_id: nextSession.user.id,
+        _role: "admin",
+      });
+      if (mounted) setIsAdmin(data === true);
+    };
     const { data: { subscription } } = client.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted || event === "INITIAL_SESSION") return;
       authEventHandled = true;
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
+      void refreshRole(nextSession);
       setAuthError(null);
       setLoading(false);
     });
@@ -68,6 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         setSession(data.session);
         setUser(verified.user);
+        await refreshRole(data.session);
         setLoading(false);
       } catch {
         if (!mounted || authEventHandled) return;
@@ -89,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error) return "Sign out failed. Please try again.";
       setSession(null);
       setUser(null);
+      setIsAdmin(false);
       setAuthError(null);
       return null;
     } catch {
@@ -97,7 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ client, session, user, loading, authError, signOut }}>
+    <AuthContext.Provider value={{ client, session, user, loading, isAdmin, authError, signOut }}>
       {children}
     </AuthContext.Provider>
   );
