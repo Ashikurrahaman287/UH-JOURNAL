@@ -61,6 +61,7 @@ export function ProfilePage() {
   const [categories, setCategories] = useState<FavoriteCategory[]>([]);
   const [memberArticles, setMemberArticles] = useState<MemberArticle[]>([]);
   const [articleViews, setArticleViews] = useState<Record<string, number>>({});
+  const [commentsReceived, setCommentsReceived] = useState(0);
   const [profileViews, setProfileViews] = useState(0);
   const [dashboardError, setDashboardError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -120,19 +121,23 @@ export function ProfilePage() {
         } else {
           const articles = (articleResult.data ?? []) as MemberArticle[];
           setMemberArticles(articles);
-          const [viewResult, profileViewResult] = await Promise.all([
+          const [viewResult, profileViewResult, commentResult] = await Promise.all([
             articles.length
               ? client.from("article_views").select("article_id").in("article_id", articles.map((article) => article.id))
               : Promise.resolve({ data: [], error: null }),
             client.from("profile_views").select("profile_id", { count: "exact", head: true }).eq("profile_id", userId),
+            articles.length
+              ? client.from("article_comments").select("article_id").in("article_id", articles.map((article) => article.id)).eq("status", "visible")
+              : Promise.resolve({ data: [], error: null }),
           ]);
-          if (viewResult.error || profileViewResult.error) {
+          if (viewResult.error || profileViewResult.error || commentResult.error) {
             setDashboardError("Some engagement statistics could not be loaded.");
           } else {
             const counts: Record<string, number> = {};
             for (const row of viewResult.data ?? []) counts[row.article_id as string] = (counts[row.article_id as string] ?? 0) + 1;
             setArticleViews(counts);
             setProfileViews(profileViewResult.count ?? 0);
+            setCommentsReceived(commentResult.data?.length ?? 0);
           }
         }
         setLoading(false);
@@ -501,6 +506,7 @@ export function ProfilePage() {
           <div><span>Articles</span><strong>{memberArticles.length}</strong></div>
           <div><span>Article views</span><strong>{Object.values(articleViews).reduce((total, count) => total + count, 0)}</strong></div>
           <div><span>Profile views</span><strong>{profileViews}</strong></div>
+          <div><span>Comments received</span><strong>{commentsReceived}</strong></div>
         </div>
         {memberAccess?.posting_blocked && <StatusMessage variant="error">Posting is temporarily restricted on your account.</StatusMessage>}
         {memberArticles.length > 0

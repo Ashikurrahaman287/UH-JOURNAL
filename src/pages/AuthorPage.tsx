@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArticleGrid } from "../components/ArticleGrid";
 import { Button } from "../components/Button";
@@ -12,7 +12,7 @@ const pageSize = 12;
 
 export function AuthorPage() {
   const { username = "" } = useParams();
-  const { client } = useAuth();
+  const { client, user, memberAccess } = useAuth();
   const [author, setAuthor] = useState<PublicAuthor | null>(null);
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -20,6 +20,10 @@ export function AuthorPage() {
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState("");
   const [viewTrackingError, setViewTrackingError] = useState(false);
+  const [reportReason, setReportReason] = useState("harassment_or_abusive_content");
+  const [reportExplanation, setReportExplanation] = useState("");
+  const [reportMessage, setReportMessage] = useState("");
+  const [reportError, setReportError] = useState("");
   const requestNumber = useRef(0);
 
   usePageMeta({
@@ -86,6 +90,36 @@ export function AuthorPage() {
     }
   }
 
+  async function reportAuthor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!client || !user || !author) return;
+    setReportError("");
+    setReportMessage("");
+    const explanation = reportExplanation.trim();
+    if (explanation.length > 2000) {
+      setReportError("Report details must be 2,000 characters or fewer.");
+      return;
+    }
+    try {
+      const { error: insertError } = await client.from("member_reports").insert({
+        member_id: author.id,
+        reporter_id: user.id,
+        reason: reportReason,
+        explanation: explanation || null,
+      });
+      if (insertError) {
+        setReportError(insertError.code === "23505"
+          ? "You have already reported this member."
+          : "The member report could not be submitted.");
+      } else {
+        setReportMessage("The member report has been sent to Journal administrators.");
+        setReportExplanation("");
+      }
+    } catch {
+      setReportError("A network error interrupted the report submission.");
+    }
+  }
+
   return (
     <section className="page-container page-section author-page" aria-labelledby="author-title">
       {loading
@@ -108,6 +142,23 @@ export function AuthorPage() {
                       {(author.university_college || author.department) && <p className="author-affiliation">{[author.university_college, author.department].filter(Boolean).join(" · ")}</p>}
                     </div>
                   </header>
+                  {user && user.id !== author.id && memberAccess?.verification_status === "verified" && <form className="author-report-form article-report-form" onSubmit={(event) => void reportAuthor(event)}>
+                    <label htmlFor="author-report-reason">Report a concern about this member</label>
+                    <select id="author-report-reason" value={reportReason} onChange={(event) => setReportReason(event.target.value)}>
+                      <option value="spam_or_advertising">Spam or advertising</option>
+                      <option value="scam_or_phishing">Scam or phishing</option>
+                      <option value="harassment_or_abusive_content">Harassment or abusive content</option>
+                      <option value="hate_or_threatening_content">Hate or threatening content</option>
+                      <option value="copyright_concern">Copyright concern</option>
+                      <option value="misleading_information">Misleading information</option>
+                      <option value="other">Other</option>
+                    </select>
+                    <label htmlFor="author-report-details">Details (optional)</label>
+                    <textarea id="author-report-details" rows={3} maxLength={2000} value={reportExplanation} onChange={(event) => setReportExplanation(event.target.value)} />
+                    {reportError && <StatusMessage variant="error">{reportError}</StatusMessage>}
+                    {reportMessage && <StatusMessage>{reportMessage}</StatusMessage>}
+                    <Button type="submit" variant="secondary">Report member</Button>
+                  </form>}
                   <section className="author-articles-section" aria-labelledby="author-articles-title">
                     {viewTrackingError && <StatusMessage variant="error">This visit could not be included in profile view statistics.</StatusMessage>}
                     <div className="section-heading"><div><p className="eyebrow">From this contributor</p><h2 id="author-articles-title">Published articles</h2></div></div>

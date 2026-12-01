@@ -525,6 +525,12 @@ CREATE POLICY article_images_delete_verified_owner
       WHERE profile.id = auth.uid() AND profile.verification_status = 'verified'
     )
   );
+CREATE POLICY article_images_read_admin
+  ON storage.objects FOR SELECT TO authenticated
+  USING (
+    bucket_id = 'article-images'
+    AND app_private.has_role(auth.uid(), 'admin')
+  );
 
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (
@@ -1017,3 +1023,466 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.admin_delete_article(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_delete_article(uuid, text) TO authenticated;
+
+CREATE TABLE public.article_comments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  article_id uuid NOT NULL REFERENCES public.articles (id) ON DELETE CASCADE,
+  author_id uuid NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  content text NOT NULL CHECK (length(btrim(content)) BETWEEN 1 AND 3000),
+  status text NOT NULL DEFAULT 'visible' CHECK (status IN ('visible', 'hidden')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX article_comments_article_created_idx
+  ON public.article_comments (article_id, created_at);
+CREATE INDEX article_comments_author_created_idx
+  ON public.article_comments (author_id, created_at DESC);
+ALTER TABLE public.article_comments ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.article_comments FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.article_comments TO anon, authenticated;
+GRANT INSERT (article_id, author_id, content) ON public.article_comments TO authenticated;
+GRANT UPDATE (content) ON public.article_comments TO authenticated;
+GRANT DELETE ON public.article_comments TO authenticated;
+
+CREATE FUNCTION app_private.validate_article_comment_write()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  moderation boolean := COALESCE(
+    pg_catalog.current_setting('app.journal_comment_moderation', true) = 'on',
+    false
+  );
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF auth.uid() IS NULL OR NEW.author_id IS DISTINCT FROM auth.uid() OR NEW.status <> 'visible' THEN
+      RAISE EXCEPTION 'Comments must be created by the authenticated member';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM public.profiles AS profile
+      WHERE profile.id = auth.uid() AND profile.verification_status = 'verified'
+    ) THEN
+      RAISE EXCEPTION 'Verify your profile before commenting';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM public.member_restrictions AS restriction
+      WHERE restriction.member_id = auth.uid()
+        AND restriction.comments_blocked
+        AND restriction.released_at IS NULL
+        AND (restriction.expires_at IS NULL OR restriction.expires_at > now())
+    ) THEN
+      RAISE EXCEPTION 'Commenting is temporarily restricted';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM public.articles AS article
+      WHERE article.id = NEW.article_id AND article.status = 'published'
+    ) THEN
+      RAISE EXCEPTION 'Comments are only available on published articles';
+    END IF;
+  ELSE
+    IF NEW.id IS DISTINCT FROM OLD.id
+       OR NEW.article_id IS DISTINCT FROM OLD.article_id
+       OR NEW.author_id IS DISTINCT FROM OLD.author_id
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+      RAISE EXCEPTION 'Comment identity and ownership cannot be changed';
+    END IF;
+    IF NEW.status IS DISTINCT FROM OLD.status THEN
+      IF NOT moderation OR NOT app_private.has_role(auth.uid(), 'admin') THEN
+        RAISE EXCEPTION 'Only an administrator can moderate a comment';
+      END IF;
+    ELSIF auth.uid() IS DISTINCT FROM OLD.author_id THEN
+      RAISE EXCEPTION 'Members may edit only their own comments';
+    END IF;
+    IF auth.uid() = OLD.author_id AND NEW.content IS DISTINCT FROM OLD.content THEN
+      IF NOT EXISTS (
+        SELECT 1 FROM public.profiles AS profile
+        WHERE profile.id = auth.uid() AND profile.verification_status = 'verified'
+      ) OR EXISTS (
+        SELECT 1 FROM public.member_restrictions AS restriction
+        WHERE restriction.member_id = auth.uid()
+          AND restriction.comments_blocked
+          AND restriction.released_at IS NULL
+          AND (restriction.expires_at IS NULL OR restriction.expires_at > now())
+      ) THEN
+        RAISE EXCEPTION 'Comment editing is unavailable for this account';
+      END IF;
+    END IF;
+    NEW.updated_at := clock_timestamp();
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION app_private.validate_article_comment_write() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER article_comments_validate_write
+BEFORE INSERT OR UPDATE ON public.article_comments
+FOR EACH ROW EXECUTE FUNCTION app_private.validate_article_comment_write();
+
+CREATE POLICY article_comments_read_visible_owner_or_admin
+  ON public.article_comments FOR SELECT TO anon, authenticated
+  USING (
+    (status = 'visible' AND EXISTS (
+      SELECT 1 FROM public.articles AS article
+      WHERE article.id = article_id AND article.status = 'published'
+    ))
+    OR author_id = auth.uid()
+    OR app_private.has_role(auth.uid(), 'admin')
+  );
+CREATE POLICY article_comments_insert_verified_member
+  ON public.article_comments FOR INSERT TO authenticated
+  WITH CHECK (
+    author_id = auth.uid()
+    AND status = 'visible'
+    AND EXISTS (
+      SELECT 1 FROM public.profiles AS profile
+      WHERE profile.id = auth.uid() AND profile.verification_status = 'verified'
+    )
+  );
+CREATE POLICY article_comments_update_own
+  ON public.article_comments FOR UPDATE TO authenticated
+  USING (author_id = auth.uid() AND status = 'visible')
+  WITH CHECK (author_id = auth.uid() AND status = 'visible');
+CREATE POLICY article_comments_delete_own
+  ON public.article_comments FOR DELETE TO authenticated
+  USING (
+    author_id = auth.uid()
+    AND status = 'visible'
+    AND EXISTS (
+      SELECT 1 FROM public.profiles AS profile
+      WHERE profile.id = auth.uid() AND profile.verification_status = 'verified'
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM public.member_restrictions AS restriction
+      WHERE restriction.member_id = auth.uid()
+        AND restriction.comments_blocked
+        AND restriction.released_at IS NULL
+        AND (restriction.expires_at IS NULL OR restriction.expires_at > now())
+    )
+  );
+
+CREATE FUNCTION public.admin_moderate_comment(_comment_id uuid, _action text, _reason text)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  next_status text;
+  related_article uuid;
+BEGIN
+  IF auth.uid() IS NULL OR NOT app_private.has_role(auth.uid(), 'admin') THEN
+    RAISE EXCEPTION 'Administrator role required';
+  END IF;
+  IF _action NOT IN ('hide_comment', 'restore_comment') THEN
+    RAISE EXCEPTION 'Unsupported comment moderation action';
+  END IF;
+  IF _reason IS NULL OR length(btrim(_reason)) NOT BETWEEN 3 AND 2000 THEN
+    RAISE EXCEPTION 'A moderation reason between 3 and 2000 characters is required';
+  END IF;
+  next_status := CASE _action WHEN 'hide_comment' THEN 'hidden' ELSE 'visible' END;
+  PERFORM pg_catalog.set_config('app.journal_comment_moderation', 'on', true);
+  UPDATE public.article_comments
+  SET status = next_status
+  WHERE id = _comment_id
+    AND ((_action = 'hide_comment' AND status = 'visible')
+      OR (_action = 'restore_comment' AND status = 'hidden'))
+  RETURNING article_id INTO related_article;
+  IF NOT FOUND THEN
+    PERFORM pg_catalog.set_config('app.journal_comment_moderation', 'off', true);
+    RAISE EXCEPTION 'Comment not found or not in a state that supports this action';
+  END IF;
+  PERFORM pg_catalog.set_config('app.journal_comment_moderation', 'off', true);
+  INSERT INTO public.moderation_actions (actor_id, article_id, comment_id, action, reason)
+  VALUES (auth.uid(), related_article, _comment_id, _action, btrim(_reason));
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.admin_moderate_comment(uuid, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_moderate_comment(uuid, text, text) TO authenticated;
+
+CREATE TABLE public.comment_reports (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  comment_id uuid NOT NULL REFERENCES public.article_comments (id) ON DELETE CASCADE,
+  reporter_id uuid NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  reason public.article_report_reason NOT NULL,
+  explanation text CHECK (explanation IS NULL OR length(explanation) <= 2000),
+  status public.article_report_status NOT NULL DEFAULT 'open',
+  moderation_note text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (comment_id, reporter_id)
+);
+CREATE INDEX comment_reports_status_created_idx ON public.comment_reports (status, created_at DESC);
+ALTER TABLE public.comment_reports ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.comment_reports FROM PUBLIC, anon, authenticated;
+GRANT INSERT (comment_id, reporter_id, reason, explanation) ON public.comment_reports TO authenticated;
+GRANT SELECT, UPDATE ON public.comment_reports TO authenticated;
+
+CREATE FUNCTION app_private.validate_comment_report_write()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF auth.uid() IS NULL OR NOT EXISTS (
+      SELECT 1 FROM public.profiles AS profile
+      WHERE profile.id = auth.uid() AND profile.verification_status = 'verified'
+    ) OR EXISTS (
+      SELECT 1 FROM public.member_restrictions AS restriction
+      WHERE restriction.member_id = auth.uid()
+        AND restriction.comments_blocked
+        AND restriction.released_at IS NULL
+        AND (restriction.expires_at IS NULL OR restriction.expires_at > now())
+    ) THEN
+      RAISE EXCEPTION 'Verified member access is required to report a comment';
+    END IF;
+    NEW.reporter_id := auth.uid();
+    NEW.status := 'open';
+    NEW.moderation_note := NULL;
+    NEW.created_at := clock_timestamp();
+    NEW.updated_at := NEW.created_at;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.id IS DISTINCT FROM OLD.id
+     OR NEW.comment_id IS DISTINCT FROM OLD.comment_id
+     OR NEW.reporter_id IS DISTINCT FROM OLD.reporter_id
+     OR NEW.reason IS DISTINCT FROM OLD.reason
+     OR NEW.explanation IS DISTINCT FROM OLD.explanation
+     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION 'Report identity and reporter-provided details are immutable';
+  END IF;
+  IF NOT app_private.has_role(auth.uid(), 'admin') THEN
+    RAISE EXCEPTION 'Administrator role required to review reports';
+  END IF;
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NEW.status NOT IN ('reviewed', 'dismissed')
+       OR NEW.moderation_note IS NULL
+       OR length(btrim(NEW.moderation_note)) NOT BETWEEN 3 AND 2000 THEN
+      RAISE EXCEPTION 'A valid moderation decision and note are required';
+    END IF;
+  ELSIF NEW.moderation_note IS DISTINCT FROM OLD.moderation_note THEN
+    RAISE EXCEPTION 'A moderation note can only change with a status decision';
+  END IF;
+  NEW.updated_at := clock_timestamp();
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION app_private.validate_comment_report_write() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER comment_reports_validate_write
+BEFORE INSERT OR UPDATE ON public.comment_reports
+FOR EACH ROW EXECUTE FUNCTION app_private.validate_comment_report_write();
+
+CREATE POLICY comment_reports_insert_published_verified
+  ON public.comment_reports FOR INSERT TO authenticated
+  WITH CHECK (
+    reporter_id = auth.uid()
+    AND EXISTS (
+      SELECT 1
+      FROM public.article_comments AS comment
+      JOIN public.articles AS article ON article.id = comment.article_id
+      WHERE comment.id = comment_id AND comment.status = 'visible' AND article.status = 'published'
+    )
+  );
+CREATE POLICY comment_reports_admin_read
+  ON public.comment_reports FOR SELECT TO authenticated
+  USING (app_private.has_role(auth.uid(), 'admin'));
+CREATE POLICY comment_reports_admin_update
+  ON public.comment_reports FOR UPDATE TO authenticated
+  USING (app_private.has_role(auth.uid(), 'admin'))
+  WITH CHECK (app_private.has_role(auth.uid(), 'admin'));
+
+CREATE FUNCTION app_private.audit_comment_report_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  related_article uuid;
+  action_name text;
+BEGIN
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    SELECT article_id INTO related_article
+    FROM public.article_comments
+    WHERE id = NEW.comment_id;
+    action_name := CASE NEW.status
+      WHEN 'reviewed' THEN 'review_comment_report'
+      WHEN 'dismissed' THEN 'dismiss_comment_report'
+    END;
+    INSERT INTO public.moderation_actions (actor_id, article_id, comment_id, comment_report_id, action, reason)
+    VALUES (auth.uid(), related_article, NEW.comment_id, NEW.id, action_name, btrim(NEW.moderation_note));
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION app_private.audit_comment_report_update() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER comment_reports_audit_update
+AFTER UPDATE ON public.comment_reports
+FOR EACH ROW EXECUTE FUNCTION app_private.audit_comment_report_update();
+
+CREATE TABLE public.member_reports (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id uuid NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  reporter_id uuid NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  reason public.article_report_reason NOT NULL,
+  explanation text CHECK (explanation IS NULL OR length(explanation) <= 2000),
+  status public.article_report_status NOT NULL DEFAULT 'open',
+  moderation_note text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (member_id, reporter_id),
+  CHECK (member_id <> reporter_id)
+);
+CREATE INDEX member_reports_status_created_idx ON public.member_reports (status, created_at DESC);
+ALTER TABLE public.member_reports ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.member_reports FROM PUBLIC, anon, authenticated;
+GRANT INSERT (member_id, reporter_id, reason, explanation) ON public.member_reports TO authenticated;
+GRANT SELECT, UPDATE ON public.member_reports TO authenticated;
+
+CREATE FUNCTION app_private.validate_member_report_write()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF auth.uid() IS NULL OR NOT EXISTS (
+      SELECT 1 FROM public.profiles AS profile
+      WHERE profile.id = auth.uid() AND profile.verification_status = 'verified'
+    ) THEN
+      RAISE EXCEPTION 'Verified member access is required to report a member';
+    END IF;
+    NEW.reporter_id := auth.uid();
+    NEW.status := 'open';
+    NEW.moderation_note := NULL;
+    NEW.created_at := clock_timestamp();
+    NEW.updated_at := NEW.created_at;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.id IS DISTINCT FROM OLD.id
+     OR NEW.member_id IS DISTINCT FROM OLD.member_id
+     OR NEW.reporter_id IS DISTINCT FROM OLD.reporter_id
+     OR NEW.reason IS DISTINCT FROM OLD.reason
+     OR NEW.explanation IS DISTINCT FROM OLD.explanation
+     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION 'Report identity and reporter-provided details are immutable';
+  END IF;
+  IF NOT app_private.has_role(auth.uid(), 'admin') THEN
+    RAISE EXCEPTION 'Administrator role required to review reports';
+  END IF;
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NEW.status NOT IN ('reviewed', 'dismissed')
+       OR NEW.moderation_note IS NULL
+       OR length(btrim(NEW.moderation_note)) NOT BETWEEN 3 AND 2000 THEN
+      RAISE EXCEPTION 'A valid moderation decision and note are required';
+    END IF;
+  ELSIF NEW.moderation_note IS DISTINCT FROM OLD.moderation_note THEN
+    RAISE EXCEPTION 'A moderation note can only change with a status decision';
+  END IF;
+  NEW.updated_at := clock_timestamp();
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION app_private.validate_member_report_write() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER member_reports_validate_write
+BEFORE INSERT OR UPDATE ON public.member_reports
+FOR EACH ROW EXECUTE FUNCTION app_private.validate_member_report_write();
+
+CREATE POLICY member_reports_insert_verified
+  ON public.member_reports FOR INSERT TO authenticated
+  WITH CHECK (
+    reporter_id = auth.uid()
+    AND member_id <> auth.uid()
+    AND EXISTS (
+      SELECT 1 FROM public.profiles AS profile
+      WHERE profile.id = auth.uid() AND profile.verification_status = 'verified'
+    )
+  );
+CREATE POLICY member_reports_admin_read
+  ON public.member_reports FOR SELECT TO authenticated
+  USING (app_private.has_role(auth.uid(), 'admin'));
+CREATE POLICY member_reports_admin_update
+  ON public.member_reports FOR UPDATE TO authenticated
+  USING (app_private.has_role(auth.uid(), 'admin'))
+  WITH CHECK (app_private.has_role(auth.uid(), 'admin'));
+
+CREATE FUNCTION app_private.audit_member_report_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  action_name text;
+BEGIN
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    action_name := CASE NEW.status
+      WHEN 'reviewed' THEN 'review_member_report'
+      WHEN 'dismissed' THEN 'dismiss_member_report'
+    END;
+    INSERT INTO public.moderation_actions (actor_id, subject_member_id, member_report_id, action, reason)
+    VALUES (auth.uid(), NEW.member_id, NEW.id, action_name, btrim(NEW.moderation_note));
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION app_private.audit_member_report_update() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER member_reports_audit_update
+AFTER UPDATE ON public.member_reports
+FOR EACH ROW EXECUTE FUNCTION app_private.audit_member_report_update();
+
+ALTER TABLE public.moderation_actions
+  ADD COLUMN comment_id uuid,
+  ADD COLUMN comment_report_id uuid REFERENCES public.comment_reports (id) ON DELETE SET NULL,
+  ADD COLUMN member_report_id uuid REFERENCES public.member_reports (id) ON DELETE SET NULL;
+ALTER TABLE public.moderation_actions
+  DROP CONSTRAINT moderation_actions_action_check,
+  ADD CONSTRAINT moderation_actions_action_check CHECK (
+    action IN (
+      'hide_article', 'restore_article', 'review_report', 'dismiss_report',
+      'mute_member', 'release_member', 'edit_profile', 'edit_article', 'delete_article',
+      'hide_comment', 'restore_comment', 'review_comment_report', 'dismiss_comment_report',
+      'review_member_report', 'dismiss_member_report', 'verify_member', 'reject_member'
+    )
+  );
+ALTER TABLE public.moderation_actions
+  DROP CONSTRAINT moderation_actions_subject_check,
+  ADD CONSTRAINT moderation_actions_subject_check CHECK (
+    article_id IS NOT NULL OR report_id IS NOT NULL OR subject_member_id IS NOT NULL OR comment_id IS NOT NULL
+  );
+CREATE INDEX moderation_actions_comment_created_idx
+  ON public.moderation_actions (comment_id, created_at DESC);
+CREATE INDEX moderation_actions_comment_report_created_idx
+  ON public.moderation_actions (comment_report_id, created_at DESC);
+CREATE INDEX moderation_actions_member_report_created_idx
+  ON public.moderation_actions (member_report_id, created_at DESC);
+
+CREATE OR REPLACE FUNCTION app_private.audit_member_verification_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF NEW.verification_status IS DISTINCT FROM OLD.verification_status
+     AND NEW.verification_status IN ('verified', 'rejected') THEN
+    INSERT INTO public.moderation_actions (actor_id, subject_member_id, action, reason)
+    VALUES (
+      auth.uid(),
+      NEW.id,
+      CASE NEW.verification_status WHEN 'verified' THEN 'verify_member' ELSE 'reject_member' END,
+      COALESCE(NEW.verification_note, 'Member identity verification approved.')
+    );
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION app_private.audit_member_verification_update() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER profiles_audit_verification
+AFTER UPDATE OF verification_status ON public.profiles
+FOR EACH ROW EXECUTE FUNCTION app_private.audit_member_verification_update();

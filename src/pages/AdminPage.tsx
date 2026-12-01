@@ -58,6 +58,34 @@ type ModerationAction = {
   subject_member_id: string | null;
   article_id: string | null;
   report_id: string | null;
+  comment_id: string | null;
+};
+
+type CommentRow = {
+  id: string;
+  article_id: string;
+  author_id: string;
+  content: string;
+  status: "visible" | "hidden";
+  created_at: string;
+};
+
+type CommentReportRow = {
+  id: string;
+  comment_id: string;
+  reason: string;
+  explanation: string | null;
+  status: "open" | "reviewed" | "dismissed";
+  created_at: string;
+};
+
+type MemberReportRow = {
+  id: string;
+  member_id: string;
+  reason: string;
+  explanation: string | null;
+  status: "open" | "reviewed" | "dismissed";
+  created_at: string;
 };
 
 function reportLabel(reason: string) {
@@ -72,6 +100,9 @@ export function AdminPage() {
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [restrictions, setRestrictions] = useState<RestrictionRow[]>([]);
   const [moderationHistory, setModerationHistory] = useState<ModerationAction[]>([]);
+  const [comments, setComments] = useState<CommentRow[]>([]);
+  const [commentReports, setCommentReports] = useState<CommentReportRow[]>([]);
+  const [memberReports, setMemberReports] = useState<MemberReportRow[]>([]);
   const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
   const [metrics, setMetrics] = useState<Metric[]>([]);
   const [loading, setLoading] = useState(true);
@@ -92,7 +123,7 @@ export function AdminPage() {
     setLoading(true);
     setError("");
 
-    const [reportResult, memberResult, articleResult, restrictionResult, historyResult, memberCount, verifiedCount, publishedCount, viewCount, profileViewCount] = await Promise.all([
+    const [reportResult, memberResult, articleResult, restrictionResult, historyResult, commentResult, commentReportResult, memberReportResult, memberCount, verifiedCount, publishedCount, commentCount, viewCount, profileViewCount] = await Promise.all([
       client.from("article_reports")
         .select("id,article_id,reason,explanation,status,created_at")
         .order("created_at", { ascending: false })
@@ -113,15 +144,29 @@ export function AdminPage() {
         .select("id,action,reason,created_at,subject_member_id,article_id,report_id")
         .order("created_at", { ascending: false })
         .limit(100),
+      client.from("article_comments")
+        .select("id,article_id,author_id,content,status,created_at")
+        .order("created_at", { ascending: false })
+        .limit(500),
+      client.from("comment_reports")
+        .select("id,comment_id,reason,explanation,status,created_at")
+        .order("created_at", { ascending: false })
+        .limit(200),
+      client.from("member_reports")
+        .select("id,member_id,reason,explanation,status,created_at")
+        .order("created_at", { ascending: false })
+        .limit(200),
       client.from("profiles").select("id", { count: "exact", head: true }),
       client.from("profiles").select("id", { count: "exact", head: true }).eq("verification_status", "verified"),
       client.from("articles").select("id", { count: "exact", head: true }).eq("status", "published"),
+      client.from("article_comments").select("id", { count: "exact", head: true }),
       client.from("article_views").select("article_id", { count: "exact", head: true }),
       client.from("profile_views").select("profile_id", { count: "exact", head: true }),
     ]);
 
     if (reportResult.error || memberResult.error || articleResult.error || restrictionResult.error
-      || historyResult.error || memberCount.error || verifiedCount.error || publishedCount.error || viewCount.error || profileViewCount.error) {
+      || historyResult.error || commentResult.error || commentReportResult.error || memberReportResult.error
+      || memberCount.error || verifiedCount.error || publishedCount.error || commentCount.error || viewCount.error || profileViewCount.error) {
       setError("Administrator data could not be loaded. Confirm the latest Journal migrations and administrator access.");
       setLoading(false);
       return;
@@ -135,11 +180,15 @@ export function AdminPage() {
     setArticles(articleRows);
     setRestrictions((restrictionResult.data ?? []) as RestrictionRow[]);
     setModerationHistory((historyResult.data ?? []) as ModerationAction[]);
+    setComments((commentResult.data ?? []) as CommentRow[]);
+    setCommentReports((commentReportResult.data ?? []) as CommentReportRow[]);
+    setMemberReports((memberReportResult.data ?? []) as MemberReportRow[]);
     setMetrics([
       { label: "Registered members", value: memberCount.count ?? 0 },
       { label: "Verified members", value: verifiedCount.count ?? 0 },
       { label: "Unverified members", value: Math.max((memberCount.count ?? 0) - (verifiedCount.count ?? 0), 0) },
       { label: "Published articles", value: publishedCount.count ?? 0 },
+      { label: "Comments", value: commentCount.count ?? 0 },
       { label: "Article views", value: viewCount.count ?? 0 },
       { label: "Profile views", value: profileViewCount.count ?? 0 },
       { label: "Open reports", value: reportRows.filter((report) => report.status === "open").length },
@@ -234,6 +283,10 @@ export function AdminPage() {
     const reason = String(formData.get("reason") ?? "").trim();
     if (!postsBlocked && !commentsBlocked) {
       setError("Select posting, commenting, or both restrictions.");
+      return;
+    }
+    if (!Number.isInteger(duration) || duration < 1 || duration > 525600) {
+      setError("Choose a restriction duration between 1 minute and 1 year.");
       return;
     }
     if (reason.length < 3 || reason.length > 2000) {
@@ -331,6 +384,49 @@ export function AdminPage() {
       setError("The report decision could not be saved.");
     } else {
       setMessage(`Report marked ${decision}.`);
+      await loadDashboard();
+    }
+    setBusyId("");
+  }
+
+  async function decideContentReport(
+    table: "comment_reports" | "member_reports",
+    report: CommentReportRow | MemberReportRow,
+    decision: "reviewed" | "dismissed",
+  ) {
+    if (!client) return;
+    const note = window.prompt(decision === "dismissed" ? "Why is this report being dismissed?" : "Add a moderation note:");
+    if (!note || note.trim().length < 3 || note.trim().length > 2000) return;
+    setBusyId(report.id);
+    setError("");
+    const { error: updateError } = await client
+      .from(table)
+      .update({ status: decision, moderation_note: note.trim() })
+      .eq("id", report.id);
+    if (updateError) {
+      setError("The report decision could not be saved.");
+    } else {
+      setMessage(`Report marked ${decision}.`);
+      await loadDashboard();
+    }
+    setBusyId("");
+  }
+
+  async function moderateComment(comment: CommentRow, action: "hide_comment" | "restore_comment") {
+    if (!client) return;
+    const reason = window.prompt(action === "hide_comment" ? "Why is this comment being hidden?" : "Why is this comment being restored?");
+    if (!reason || reason.trim().length < 3) return;
+    setBusyId(comment.id);
+    setError("");
+    const { error: updateError } = await client.rpc("admin_moderate_comment", {
+      _comment_id: comment.id,
+      _action: action,
+      _reason: reason.trim(),
+    });
+    if (updateError) {
+      setError("The comment moderation action could not be saved.");
+    } else {
+      setMessage(action === "hide_comment" ? "Comment hidden." : "Comment restored.");
       await loadDashboard();
     }
     setBusyId("");
@@ -452,13 +548,8 @@ export function AdminPage() {
                       <label><input type="checkbox" name="posts_blocked" /> Restrict posting</label>
                       <label><input type="checkbox" name="comments_blocked" /> Restrict commenting</label>
                       <label htmlFor={`duration-${member.id}`}>Duration</label>
-                      <select id={`duration-${member.id}`} name="duration_minutes" defaultValue="1440">
-                        <option value="60">1 hour</option>
-                        <option value="1440">24 hours</option>
-                        <option value="10080">7 days</option>
-                        <option value="43200">30 days</option>
-                        <option value="525600">1 year</option>
-                      </select>
+                      <input id={`duration-${member.id}`} name="duration_minutes" type="number" min={1} max={525600} step={1} defaultValue={1440} required />
+                      <span className="field-hint">Enter a custom duration in minutes (maximum 1 year).</span>
                       <label htmlFor={`restriction-reason-${member.id}`}>Reason</label>
                       <textarea id={`restriction-reason-${member.id}`} name="reason" rows={2} maxLength={2000} required />
                       <Button type="submit" variant="secondary" disabled={busyId === member.id}>Apply restriction</Button>
@@ -527,6 +618,75 @@ export function AdminPage() {
                       </article>;
                     })}
                   </div>}
+            </section>
+
+            <section className="admin-section" aria-labelledby="comment-reports-title">
+              <div className="section-heading">
+                <div><p className="eyebrow">Community conversation</p><h2 id="comment-reports-title">Comment reports</h2></div>
+              </div>
+              {commentReports.length === 0
+                ? <StatusMessage>No comment reports have been submitted.</StatusMessage>
+                : <div className="moderation-report-list">
+                    {commentReports.map((report) => {
+                      const comment = comments.find((item) => item.id === report.comment_id);
+                      const article = comment && articles.find((item) => item.id === comment.article_id);
+                      return <article className="moderation-report" key={report.id}>
+                        <div className="moderation-report-heading">
+                          <div><p className="eyebrow">{reportLabel(report.reason)}</p><h3>{article?.title || "Reported comment"}</h3></div>
+                          <span className={`moderation-status moderation-status--${report.status}`}>{report.status}</span>
+                        </div>
+                        {comment && <p className="moderation-explanation">{comment.content}</p>}
+                        {report.explanation && <p>Report details: {report.explanation}</p>}
+                        {report.status === "open" && <div className="moderation-actions">
+                          <Button type="button" variant="secondary" disabled={busyId === report.id} onClick={() => void decideContentReport("comment_reports", report, "reviewed")}>Mark reviewed</Button>
+                          <Button type="button" variant="secondary" disabled={busyId === report.id} onClick={() => void decideContentReport("comment_reports", report, "dismissed")}>Dismiss report</Button>
+                          {comment?.status === "visible" && <Button type="button" disabled={busyId === comment.id} onClick={() => void moderateComment(comment, "hide_comment")}>Hide comment</Button>}
+                        </div>}
+                      </article>;
+                    })}
+                  </div>}
+            </section>
+
+            <section className="admin-section" aria-labelledby="member-reports-title">
+              <div className="section-heading">
+                <div><p className="eyebrow">Member safety</p><h2 id="member-reports-title">Member reports</h2></div>
+              </div>
+              {memberReports.length === 0
+                ? <StatusMessage>No member reports have been submitted.</StatusMessage>
+                : <div className="moderation-report-list">
+                    {memberReports.map((report) => <article className="moderation-report" key={report.id}>
+                      <div className="moderation-report-heading">
+                        <div><p className="eyebrow">{reportLabel(report.reason)}</p><h3>{members.find((member) => member.id === report.member_id)?.full_name || report.member_id}</h3></div>
+                        <span className={`moderation-status moderation-status--${report.status}`}>{report.status}</span>
+                      </div>
+                      {report.explanation && <p className="moderation-explanation">{report.explanation}</p>}
+                      {report.status === "open" && <div className="moderation-actions">
+                        <Button type="button" variant="secondary" disabled={busyId === report.id} onClick={() => void decideContentReport("member_reports", report, "reviewed")}>Mark reviewed</Button>
+                        <Button type="button" variant="secondary" disabled={busyId === report.id} onClick={() => void decideContentReport("member_reports", report, "dismissed")}>Dismiss report</Button>
+                      </div>}
+                    </article>)}
+                  </div>}
+            </section>
+
+            <section className="admin-section" aria-labelledby="comments-management-title">
+              <div className="section-heading">
+                <div><p className="eyebrow">Content moderation</p><h2 id="comments-management-title">Comments</h2></div>
+              </div>
+              <div className="moderation-report-list">
+                {comments.map((comment) => {
+                  const article = articles.find((item) => item.id === comment.article_id);
+                  return <article className="moderation-report" key={comment.id}>
+                    <div className="moderation-report-heading">
+                      <div><p className="eyebrow">{members.find((member) => member.id === comment.author_id)?.username || comment.author_id}</p><h3>{article?.title || "Article unavailable"}</h3></div>
+                      <span className={`moderation-status moderation-status--${comment.status === "visible" ? "reviewed" : "open"}`}>{comment.status}</span>
+                    </div>
+                    <p className="moderation-explanation">{comment.content}</p>
+                    {comment.status === "visible"
+                      ? <Button type="button" variant="secondary" disabled={busyId === comment.id} onClick={() => void moderateComment(comment, "hide_comment")}>Hide comment</Button>
+                      : <Button type="button" variant="secondary" disabled={busyId === comment.id} onClick={() => void moderateComment(comment, "restore_comment")}>Restore comment</Button>}
+                  </article>;
+                })}
+              </div>
             </section>
 
             <section className="admin-section" aria-labelledby="moderation-history-title">

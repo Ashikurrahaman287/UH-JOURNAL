@@ -9,6 +9,13 @@ type RichNode = {
   content?: RichNode[];
 };
 
+function textAlignment(node: RichNode) {
+  const alignment = node.attrs?.textAlign;
+  return alignment === "center" || alignment === "right" || alignment === "justify"
+    ? { textAlign: alignment as "center" | "right" | "justify" }
+    : undefined;
+}
+
 function normalizeNode(value: unknown): RichNode | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
@@ -90,12 +97,12 @@ function renderNode(node: RichNode, imageUrls: Record<string, string>, key: stri
     case "text":
       return renderText(node, key);
     case "paragraph":
-      return <p key={key}>{children}</p>;
+      return <p key={key} style={textAlignment(node)}>{children}</p>;
     case "heading": {
       const level = Number(node.attrs?.level);
-      if (level === 2) return <h2 key={key}>{children}</h2>;
-      if (level === 3) return <h3 key={key}>{children}</h3>;
-      return <h4 key={key}>{children}</h4>;
+      if (level === 2) return <h2 key={key} style={textAlignment(node)}>{children}</h2>;
+      if (level === 3) return <h3 key={key} style={textAlignment(node)}>{children}</h3>;
+      return <h4 key={key} style={textAlignment(node)}>{children}</h4>;
     }
     case "bulletList":
       return <ul key={key}>{children}</ul>;

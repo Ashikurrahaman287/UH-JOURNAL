@@ -1,6 +1,6 @@
 # Supabase database setup
 
-This directory contains the Journal's ordered schema, Auth-support, public-search, and verified-member/admin-auth migrations. They have not been applied to any remote project. Create a separate Supabase project for Undergraduate Hub Journal; do not reuse Undergraduate Hub Library credentials or project settings.
+This directory contains the Journal's ordered schema, Auth-support, public-search, and verified-member/admin-auth migrations. They have not been applied to any remote project. The initial schema assumes a fresh Supabase database and has not been reconciled with the existing Undergraduate Hub Library schema. Do not create a separate production Auth/database project or apply these migrations to the Library project until schema compatibility and migration conflicts have been reviewed.
 
 ## Local validation
 
@@ -16,15 +16,16 @@ The local project ID in `config.toml` is only a CLI alias. It is not a hosted pr
 
 ## Connect a new hosted project
 
-1. Create a new Supabase project dedicated to Undergraduate Hub Journal.
-2. Install the Supabase CLI and authenticate locally with `supabase login`.
-3. Link only the new Journal project: `supabase link --project-ref <JOURNAL_PROJECT_REF>`.
-4. Review the pending migration with `supabase db push --dry-run`.
-5. After checking the target project and approving the SQL, explicitly apply it with `supabase db push`.
-6. Add that project's URL and publishable/anonymous key to the local `.env.local` as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. Keep service-role credentials out of browser code and `VITE_` variables.
-7. In Vercel, set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_SITE_URL` for the applicable deployment environment. `VITE_SITE_URL` must be the confirmed Journal origin, such as the assigned Vercel URL or the configured custom domain, with no path suffix.
+1. Review the existing Undergraduate Hub Library Supabase schema and identify the existing Auth, profile, and storage contracts.
+2. Reconcile the Journal migrations with those contracts before linking a production project; in particular, the fresh-database initial schema cannot be applied unchanged where its tables or buckets already exist.
+3. Install the Supabase CLI and authenticate locally with `supabase login`.
+4. Link only the confirmed Library project: `supabase link --project-ref <LIBRARY_PROJECT_REF>`.
+5. Review the pending migration with `supabase db push --dry-run`.
+6. After checking the target project and approving the SQL, explicitly apply the reconciled migrations with `supabase db push`.
+7. Add the existing project's URL and publishable/anonymous key to the local `.env.local` as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. Keep service-role credentials out of browser code and `VITE_` variables.
+8. In Vercel, set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_SITE_URL` for the applicable deployment environment. `VITE_SITE_URL` must be the confirmed Journal origin, such as the assigned Vercel URL or the configured custom domain, with no path suffix.
 
-No remote link, credentials, buckets, policies, or schema were configured by this task.
+No remote link, credentials, buckets, policies, or schema were configured by this task. Production integration remains blocked on access to the existing Library application and Supabase schema.
 
 ## Member and administrator access
 
@@ -41,7 +42,7 @@ ON CONFLICT (user_id, role) DO NOTHING;
 ```
 
 - In Vercel, configure `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `ADMIN_OTP_FROM`, and `ADMIN_OTP_ENCRYPTION_KEY` as server-only variables alongside the Supabase URL/key. `ADMIN_OTP_ENCRYPTION_KEY` must be a base64 encoding of 32 cryptographically random bytes. The two `/api/admin/*` handlers validate the password through Supabase Auth, then issue a time-limited, one-use email OTP; the Supabase session is encrypted at rest in a service-role-only challenge table until that OTP is verified. Never expose the service-role key, Resend key, or encryption key in `VITE_` variables or source control.
-- The admin page is available only after the two-step flow at `/ashik-loves-jannat/login`; `/admin` is intentionally not a route. The route name is not a security control: database RLS, allowlisted email checks, trusted RPC authorization, and the server-side OTP flow enforce access.
+- The administrator sign-in and dashboard are intentionally unlinked from public pages, and `/admin` is not a route. The route name is not a security control: database RLS, allowlisted email checks, trusted RPC authorization, and the server-side OTP flow enforce access.
 - Member verification data is private. Identity documents accept PDF/JPEG/PNG/WebP up to 10 MiB. Verify that your SMTP/Resend sender is authenticated and deliverable, and test password, OTP expiry, wrong-code attempt limits, user-level RLS, verification approval/rejection, and restriction expiry in a staging project before launch.
 
 The Vercel rewrites route `/robots.txt` and `/sitemap.xml` to serverless handlers. The sitemap queries only published articles, active article categories, and the approved `public_author_profiles` view using the anon key and existing RLS. It contains no drafts. The canonical URL and sitemap origin are omitted or unavailable until `VITE_SITE_URL` is configured.
@@ -70,10 +71,10 @@ There is no default administrator and no client-editable admin flag. Role assign
 - `profiles` is private to its owner. Email and verification status are synchronized from `auth.users`; email changes go through Supabase Auth confirmation. Phone is private profile contact data; user edits reset its verified flag, and only a confirmed Supabase Auth phone event can mark it verified. `public_author_profiles` exposes only username, display name, optional university/college and department, and avatar path; a username opts a profile into this public projection.
 - The auth support migration seeds `full_name`, `username`, and the unverified phone value from Supabase Auth signup metadata, so email-confirmation flows do not require a browser session to create the profile. `ensure_my_profile()` is an authenticated, no-argument recovery RPC bound to `auth.uid()`. `username_is_available()` returns only a boolean and the unique case-insensitive index remains the final authority.
 - Favorite book selections are stored as slugs in `profiles.favorite_categories`, validated against `favorite_book_categories`. This is independent of the article `categories` table.
-- Article content is JSONB suitable for a structured editor. RLS permits immediate publication by the author; no approval state exists. Admin hiding/restoring goes through the role-checked `moderate_article` function and records a reason in `moderation_actions`.
+- Article content is JSONB suitable for a structured editor. Verified members can publish immediately; profile verification and active posting restrictions are enforced in the database. Admin hiding/restoring goes through role-checked moderation functions and records a reason in `moderation_actions`.
 - The protected writing page creates and edits articles using the signed-in user's identity, saves drafts, publishes immediately, and previews structured content. Inline image paths are registered in `article_media`; cover and inline files use the private `article-images` bucket and existing owner/publication-scoped Storage policies. No RLS policy was weakened for the editor.
 - The editor uploads only after an owned draft/article exists. Inline objects are registered to that article, and cover-image paths are updated only after Storage upload succeeds. Replacing/removing article images attempts owner-authorized cleanup; PostgreSQL cascades the media row, not the Storage object.
-- Reporters may submit one report per published article. Reports are private to admins; reporter identity and moderation state cannot be selected or changed by ordinary members. Reports do not hide or delete articles.
+- Members may report published articles, comments, and public member profiles. Reports are private to admins; reporter identity and moderation state cannot be selected or changed by ordinary members. Reports do not hide or delete content automatically.
 - Both image buckets are private. Avatar objects can be read only by their owner or when referenced by a public author profile. Article objects can be read by their owner/admin or when linked through `article_media` to a published article. Use Storage downloads or signed URLs; do not construct public-bucket URLs. Article media rows cascade away when an article is deleted, but Storage objects are not deleted by PostgreSQL; a later trusted cleanup operation should remove orphaned files.
 - Bucket settings cap avatars at 5 MiB and article images at 10 MiB and allow JPEG, PNG, WebP, and AVIF only. Storage MIME metadata and browser file checks do not prove the file's actual byte signature. If strict content sniffing/re-encoding is required, add a trusted upload-validation function before accepting the file as published media.
 - The per-member/per-article unique constraint prevents duplicate reports, but this migration does not implement time-window rate limiting. Add that in a trusted reporting endpoint before opening reports broadly to reduce abuse.

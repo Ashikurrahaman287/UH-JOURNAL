@@ -1,4 +1,4 @@
-# Undergraduate Hub Journal - Waiting for Premium VsCODE
+# Undergraduate Hub Journal
 
 A free, community-driven digital magazine for stories, articles, opinions, experiences, and creative writing.
 
@@ -14,7 +14,7 @@ A free, community-driven digital magazine for stories, articles, opinions, exper
 Prerequisites: Node.js 20.19+ or 22.12+ and npm.
 
 1. Install dependencies with `npm install`.
-2. Copy `.env.example` to `.env.local` and add a dedicated Journal Supabase project URL and publishable/anonymous key when one is ready. Configure the server-only admin OTP secrets in the hosting provider, never in browser-exposed `VITE_` variables. The app can run without Supabase configuration.
+2. Copy `.env.example` to `.env.local` and configure the existing Undergraduate Hub Library Supabase URL and publishable/anonymous key. Configure server-only admin OTP secrets in the hosting provider, never in browser-exposed `VITE_` variables. The app can run without Supabase configuration.
 3. Set `VITE_SITE_URL` to the Journal's confirmed public origin when one is configured; leave it blank locally to omit canonical URLs.
 4. Start Vite with `npm run dev`.
 
@@ -26,7 +26,7 @@ Useful checks:
 
 The article editor uses Tiptap and stores structured JSON in the existing `articles.content` column. Save a draft before uploading a cover or inline image; the editor writes to the private `article-images` bucket and registers inline images with `article_media`. The design tokens in `src/styles.css` use the official Undergraduate Hub navy, royal blue, and white palette.
 
-Do not put a Supabase service-role key in any `VITE_` variable. Values with the `VITE_` prefix are included in browser code. Apply the versioned database migrations in `supabase/migrations/` to the dedicated Journal project before using article search, profile management, or private image storage.
+Do not put a Supabase service-role key in any `VITE_` variable. Values with the `VITE_` prefix are included in browser code. The current initial Journal schema migration assumes a fresh database and has not been reconciled with the Library schema; review and adapt it against the existing project before applying any migrations.
 
 ## Routes
 
@@ -42,8 +42,7 @@ Do not put a Supabase service-role key in any `VITE_` variable. Values with the 
 - `/profile` protected member profile and photo management
 - `/reset-password` password recovery callback
 - `/write` protected article editor, drafts, preview, and publishing
-- `/ashik-loves-jannat/login` private, two-step administrator sign-in (not linked publicly)
-- `/ashik-loves-jannat/dashboard` administrator control room
+- private administrator sign-in and control room (not linked from public pages)
 
 The public reading pages, member article editor, article reporting, identity verification, and administrator moderation dashboard use Supabase when configured. Member writing is server-side gated on administrator verification. Some legal/contact text is explicitly marked incomplete and must be reviewed before public launch. See [Supabase database setup](supabase/README.md) for required migrations, OTP email configuration, private server environment, and Auth provider settings.
 

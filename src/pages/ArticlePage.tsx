@@ -12,9 +12,14 @@ import { getViewerKey } from "../lib/viewTracking";
 
 export function ArticlePage() {
   const { slug = "" } = useParams();
-  const { client, user } = useAuth();
+  const { client, user, memberAccess } = useAuth();
   const [article, setArticle] = useState<ArticleDetail | null>(null);
   const [related, setRelated] = useState<ArticleSummary[]>([]);
+  const [comments, setComments] = useState<{ id: string; author_id: string; display_name: string; username: string | null; content: string; created_at: string }[]>([]);
+  const [commentDraft, setCommentDraft] = useState("");
+  const [commentBusy, setCommentBusy] = useState(false);
+  const [commentMessage, setCommentMessage] = useState("");
+  const [commentError, setCommentError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reportReason, setReportReason] = useState("spam_or_advertising");
@@ -57,6 +62,38 @@ export function ArticlePage() {
           _viewer_key: getViewerKey("article", result.id),
         });
         if (trackingError && active) setViewTrackingError(true);
+        const { data: commentRows, error: commentsLoadError } = await client
+          .from("article_comments")
+          .select("id,author_id,content,created_at")
+          .eq("article_id", result.id)
+          .eq("status", "visible")
+          .order("created_at", { ascending: true })
+          .limit(200);
+        if (commentsLoadError) {
+          if (active) setCommentError("Comments could not be loaded.");
+        } else if (active && commentRows?.length) {
+          const authorIds = [...new Set(commentRows.map((comment) => comment.author_id as string))];
+          const { data: authorRows, error: authorsError } = await client
+            .from("public_author_profiles")
+            .select("id,username,display_name")
+            .in("id", authorIds);
+          if (authorsError) {
+            if (active) setCommentError("Comment authors could not be loaded.");
+          } else if (active) {
+            const authorsById = new Map((authorRows ?? []).map((author) => [author.id as string, author]));
+            setComments(commentRows.map((comment) => {
+              const author = authorsById.get(comment.author_id as string);
+              return {
+                id: comment.id as string,
+                author_id: comment.author_id as string,
+                content: comment.content as string,
+                created_at: comment.created_at as string,
+                display_name: (author?.display_name as string | undefined) || "Journal member",
+                username: (author?.username as string | null | undefined) ?? null,
+              };
+            }));
+          }
+        }
         const relatedPage = await getPublishedArticles(client, {
           categorySlug: result.category_slug,
           authorId: result.category_slug ? null : result.author_id,
@@ -120,6 +157,68 @@ export function ArticlePage() {
     setReportBusy(false);
   }
 
+  async function submitComment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!client || !user || !article) return;
+    const text = commentDraft.trim();
+    if (text.length < 1 || text.length > 3000) {
+      setCommentError("Comments must be between 1 and 3,000 characters.");
+      return;
+    }
+    setCommentBusy(true);
+    setCommentError("");
+    setCommentMessage("");
+    try {
+      const { data, error: insertError } = await client
+        .from("article_comments")
+        .insert({ article_id: article.id, author_id: user.id, content: text })
+        .select("id,author_id,content,created_at")
+        .single();
+      if (insertError || !data) {
+        setCommentError(insertError?.code === "42501"
+          ? "Your profile must be verified and allowed to comment."
+          : "Your comment could not be submitted. Please try again.");
+        return;
+      }
+      const { data: author } = await client
+        .from("public_author_profiles")
+        .select("username,display_name")
+        .eq("id", user.id)
+        .maybeSingle();
+      setComments((current) => [...current, {
+        id: data.id as string,
+        author_id: user.id,
+        content: data.content as string,
+        created_at: data.created_at as string,
+        display_name: (author?.display_name as string | undefined) || "Journal member",
+        username: (author?.username as string | null | undefined) ?? null,
+      }]);
+      setCommentDraft("");
+      setCommentMessage("Your comment has been added.");
+    } catch {
+      setCommentError("A network error interrupted comment submission.");
+    } finally {
+      setCommentBusy(false);
+    }
+  }
+
+  async function reportComment(commentId: string) {
+    if (!client || !user) return;
+    const explanation = window.prompt("Add details for the moderation team (optional):");
+    if (explanation === null) return;
+    const { error: reportError } = await client.from("comment_reports").insert({
+      comment_id: commentId,
+      reporter_id: user.id,
+      reason: "other",
+      explanation: explanation.trim() || null,
+    });
+    if (reportError) {
+      setCommentError(reportError.code === "23505" ? "You have already reported this comment." : "The comment report could not be submitted.");
+    } else {
+      setCommentMessage("The comment has been reported to Journal administrators.");
+    }
+  }
+
   return (
     <>
       {structuredData && <script type="application/ld+json">{structuredData}</script>}
@@ -154,13 +253,45 @@ export function ArticlePage() {
                     {article.excerpt && <p className="article-deck">{article.excerpt}</p>}
                     <RichTextContent content={article.content} imageUrls={article.image_urls} />
                     {viewTrackingError && <StatusMessage variant="error">This visit could not be included in the article view statistics.</StatusMessage>}
+                    <section className="article-comments-section" aria-labelledby="comments-title">
+                      <div className="section-heading">
+                        <div><p className="eyebrow">Community conversation</p><h2 id="comments-title">Comments <span>({comments.length})</span></h2></div>
+                      </div>
+                      {commentError && <StatusMessage variant="error">{commentError}</StatusMessage>}
+                      {commentMessage && <StatusMessage>{commentMessage}</StatusMessage>}
+                      {comments.length === 0
+                        ? <p className="editorial-empty">No comments yet.</p>
+                        : <div className="article-comment-list">
+                            {comments.map((comment) => <article className="article-comment" key={comment.id}>
+                              <div className="article-comment-heading">
+                                <strong>{comment.username
+                                  ? <Link to={`/authors/${encodeURIComponent(comment.username)}`}>{comment.display_name}</Link>
+                                  : comment.display_name}</strong>
+                                <time dateTime={comment.created_at}>{new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(comment.created_at))}</time>
+                              </div>
+                              <p>{comment.content}</p>
+                              {user && memberAccess?.verification_status === "verified" && <button className="text-button" type="button" onClick={() => void reportComment(comment.id)}>Report comment</button>}
+                            </article>)}
+                          </div>}
+                      {!user
+                        ? <p className="field-hint"><Link className="text-link" to="/login" state={{ from: `/articles/${encodeURIComponent(article.slug)}` }}>Sign in</Link> to join the conversation.</p>
+                        : memberAccess?.verification_status !== "verified"
+                          ? <p className="field-hint">Complete profile verification before commenting. <Link className="text-link" to="/profile">Open My Account</Link>.</p>
+                          : memberAccess.commenting_blocked
+                            ? <StatusMessage variant="error">Commenting is temporarily restricted on your account.</StatusMessage>
+                            : <form className="article-comment-form" onSubmit={(event) => void submitComment(event)}>
+                                <label htmlFor="article-comment">Add a comment</label>
+                                <textarea id="article-comment" rows={4} maxLength={3000} value={commentDraft} onChange={(event) => setCommentDraft(event.target.value)} required />
+                                <Button type="submit" disabled={commentBusy}>{commentBusy ? "Posting…" : "Post comment"}</Button>
+                              </form>}
+                    </section>
 
                     <section className="article-report-section" aria-labelledby="report-title">
                       <div>
                         <h2 id="report-title">See a concern?</h2>
                         <p>Report content that may violate the Journal's publishing standards.</p>
                       </div>
-                      {user
+                      {user && memberAccess?.verification_status === "verified"
                         ? <form className="article-report-form" onSubmit={submitReport}>
                             <label htmlFor="report-reason">Concern</label>
                             <select id="report-reason" value={reportReason} onChange={(event) => setReportReason(event.target.value)} disabled={reportBusy}>
@@ -179,7 +310,9 @@ export function ArticlePage() {
                             <Button type="submit" variant="secondary" disabled={reportBusy}>{reportBusy ? "Submitting…" : "Submit report"}</Button>
                           </form>
                         : <div className="article-report-login">
-                            <p><Link className="text-link" to="/login" state={{ from: `/articles/${encodeURIComponent(article.slug)}` }}>Sign in</Link> to submit a report.</p>
+                            <p>{user
+                              ? <>Verify your profile in <Link className="text-link" to="/profile">My Account</Link> before reporting content.</>
+                              : <><Link className="text-link" to="/login" state={{ from: `/articles/${encodeURIComponent(article.slug)}` }}>Sign in</Link> to submit a report.</>}</p>
                           </div>}
                     </section>
 

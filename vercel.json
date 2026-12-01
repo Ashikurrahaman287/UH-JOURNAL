@@ -1,5 +1,6 @@
 {
   "rewrites": [
+    { "source": "/admin/:path*", "destination": "/api/not-found" },
     { "source": "/robots.txt", "destination": "/api/robots" },
     { "source": "/sitemap.xml", "destination": "/api/sitemap" },
     { "source": "/(.*)", "destination": "/index.html" }

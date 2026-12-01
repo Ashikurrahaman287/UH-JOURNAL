@@ -7,7 +7,7 @@ import { StatusMessage } from "./StatusMessage";
 import { TextField } from "./TextField";
 import { contentForEditor, contentForStorage, emptyArticleContent, safeArticleLink } from "../lib/articleContent";
 import { getSignedArticleImageUrls } from "../lib/articleAuthoring";
-import { getArticleCategories, type ArticleCategory } from "../lib/journal";
+import type { ArticleCategory } from "../lib/journal";
 
 type AdminArticle = {
   id: string;
@@ -44,15 +44,17 @@ export function AdminArticleEditor({ client, articleId, onClose, onSaved }: Admi
     let active = true;
     void (async () => {
       try {
-        const [articleResult, categoryRows] = await Promise.all([
+        const [articleResult, categoryResult] = await Promise.all([
           client.from("articles")
             .select("id,author_id,title,slug,excerpt,content,cover_image_path,category_id")
             .eq("id", articleId)
             .maybeSingle(),
-          getArticleCategories(client),
+          client.from("categories")
+            .select("id,name,slug,description")
+            .order("name"),
         ]);
         if (!active) return;
-        if (articleResult.error || !articleResult.data) {
+        if (articleResult.error || !articleResult.data || categoryResult.error) {
           setError("The article could not be loaded for editing.");
           setLoading(false);
           return;
@@ -75,7 +77,7 @@ export function AdminArticleEditor({ client, articleId, onClose, onSaved }: Admi
         if (paths.some(Boolean)) imageUrls = await getSignedArticleImageUrls(client, paths);
         if (!active) return;
         setArticle(row);
-        setCategories(categoryRows);
+        setCategories((categoryResult.data ?? []) as ArticleCategory[]);
         setTitle(row.title);
         setSlug(row.slug);
         setExcerpt(row.excerpt ?? "");

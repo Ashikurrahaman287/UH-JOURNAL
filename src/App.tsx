@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./lib/AuthContext";
 import { RedirectAuthenticatedMember, RequireAdmin, RequireAuth, RequireVerifiedMember } from "./components/AuthRoutes";
@@ -14,17 +15,23 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { ProfilePage } from "./pages/ProfilePage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { SignupPage } from "./pages/SignupPage";
-import { WritePage } from "./pages/WritePage";
-import { AdminPage } from "./pages/AdminPage";
-import { AdminLoginPage } from "./pages/AdminLoginPage";
+import { StatusMessage } from "./components/StatusMessage";
+
+const WritePage = lazy(() => import("./pages/WritePage").then(({ WritePage: page }) => ({ default: page })));
+const AdminPage = lazy(() => import("./pages/AdminPage").then(({ AdminPage: page }) => ({ default: page })));
+const AdminLoginPage = lazy(() => import("./pages/AdminLoginPage").then(({ AdminLoginPage: page }) => ({ default: page })));
+
+function PageLoading() {
+  return <section className="page-container page-section narrow-shell"><StatusMessage variant="loading">Preparing this page…</StatusMessage></section>;
+}
 
 export default function App() {
   return (
     <AuthProvider>
       <Routes>
-        <Route path="ashik-loves-jannat/login" element={<AdminLoginPage />} />
+        <Route path="ashik-loves-jannat/login" element={<Suspense fallback={<PageLoading />}><AdminLoginPage /></Suspense>} />
         <Route element={<RequireAdmin />}>
-          <Route path="ashik-loves-jannat/dashboard" element={<AdminPage />} />
+          <Route path="ashik-loves-jannat/dashboard" element={<Suspense fallback={<PageLoading />}><AdminPage /></Suspense>} />
         </Route>
         <Route element={<SiteLayout />}>
           <Route index element={<HomePage />} />
@@ -45,7 +52,7 @@ export default function App() {
           <Route element={<RequireAuth />}>
             <Route path="profile" element={<ProfilePage />} />
             <Route element={<RequireVerifiedMember />}>
-              <Route path="write" element={<WritePage />} />
+              <Route path="write" element={<Suspense fallback={<PageLoading />}><WritePage /></Suspense>} />
             </Route>
           </Route>
           <Route path="*" element={<NotFoundPage />} />

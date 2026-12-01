@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Image from "@tiptap/extension-image";
 import Link from "@tiptap/extension-link";
 import Underline from "@tiptap/extension-underline";
+import TextAlign from "@tiptap/extension-text-align";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -76,6 +77,7 @@ export function RichArticleEditor({
     extensions: [
       StarterKit,
       Underline,
+      TextAlign.configure({ types: ["heading", "paragraph"] }),
       Link.configure({
         openOnClick: false,
         autolink: false,
@@ -149,6 +151,12 @@ export function RichArticleEditor({
           <ToolButton label="1. List" title="Numbered list" active={editor.isActive("orderedList")} disabled={disabled} onClick={() => editor.chain().focus().toggleOrderedList().run()} />
           <ToolButton label="Link" title="Insert or edit link" active={editor.isActive("link")} disabled={disabled} onClick={onAddLink} />
           {allowImageInsert && <ToolButton label="Image" title="Insert image" disabled={disabled} onClick={onAddImage} />}
+          <ToolButton label="HR" title="Insert horizontal divider" disabled={disabled} onClick={() => editor.chain().focus().setHorizontalRule().run()} />
+        </div>
+        <div className="editor-tool-group" role="group" aria-label="Text alignment">
+          <ToolButton label="Left" title="Align text left" active={editor.isActive({ textAlign: "left" })} disabled={disabled} onClick={() => editor.chain().focus().setTextAlign("left").run()} />
+          <ToolButton label="Center" title="Align text center" active={editor.isActive({ textAlign: "center" })} disabled={disabled} onClick={() => editor.chain().focus().setTextAlign("center").run()} />
+          <ToolButton label="Right" title="Align text right" active={editor.isActive({ textAlign: "right" })} disabled={disabled} onClick={() => editor.chain().focus().setTextAlign("right").run()} />
         </div>
         <div className="editor-tool-group editor-history-tools" role="group" aria-label="History">
           <ToolButton label="Undo" title="Undo" disabled={disabled || !editor.can().undo()} onClick={() => editor.chain().focus().undo().run()} />
