@@ -1,6 +1,6 @@
 import { Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./lib/AuthContext";
-import { RedirectAuthenticatedMember, RequireAdmin, RequireAuth } from "./components/AuthRoutes";
+import { RedirectAuthenticatedMember, RequireAdmin, RequireAuth, RequireVerifiedMember } from "./components/AuthRoutes";
 import { SiteLayout } from "./components/SiteLayout";
 import { ArticlePage } from "./pages/ArticlePage";
 import { ArticlesPage } from "./pages/ArticlesPage";
@@ -16,11 +16,16 @@ import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { SignupPage } from "./pages/SignupPage";
 import { WritePage } from "./pages/WritePage";
 import { AdminPage } from "./pages/AdminPage";
+import { AdminLoginPage } from "./pages/AdminLoginPage";
 
 export default function App() {
   return (
     <AuthProvider>
       <Routes>
+        <Route path="ashik-loves-jannat/login" element={<AdminLoginPage />} />
+        <Route element={<RequireAdmin />}>
+          <Route path="ashik-loves-jannat/dashboard" element={<AdminPage />} />
+        </Route>
         <Route element={<SiteLayout />}>
           <Route index element={<HomePage />} />
           <Route path="articles" element={<ArticlesPage />} />
@@ -39,10 +44,9 @@ export default function App() {
           </Route>
           <Route element={<RequireAuth />}>
             <Route path="profile" element={<ProfilePage />} />
-            <Route path="write" element={<WritePage />} />
-          </Route>
-          <Route element={<RequireAdmin />}>
-            <Route path="admin" element={<AdminPage />} />
+            <Route element={<RequireVerifiedMember />}>
+              <Route path="write" element={<WritePage />} />
+            </Route>
           </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Route>

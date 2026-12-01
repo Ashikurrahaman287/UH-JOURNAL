@@ -1,0 +1,120 @@
+import { useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { Button } from "../components/Button";
+import { StatusMessage } from "../components/StatusMessage";
+import { TextField } from "../components/TextField";
+import { useAuth } from "../lib/AuthContext";
+import { isValidEmail } from "../lib/memberValidation";
+import { usePageMeta } from "../lib/usePageMeta";
+
+type AdminSession = { access_token: string; refresh_token: string };
+
+export function AdminLoginPage() {
+  const { client } = useAuth();
+  const navigate = useNavigate();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [otp, setOtp] = useState("");
+  const [challengeId, setChallengeId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  usePageMeta({
+    title: "Administrator verification",
+    description: "Private administrator sign-in.",
+    path: "/ashik-loves-jannat/login",
+    noIndex: true,
+  });
+
+  async function requestCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!isValidEmail(normalizedEmail) || !password || !client) {
+      setError("Enter the authorized administrator email and password.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const response = await fetch("/api/admin/request-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: normalizedEmail, password }),
+      });
+      const result = await response.json() as { challengeId?: string; message?: string; error?: string };
+      if (!response.ok || !result.challengeId) {
+        setError(result.error || "Administrator credentials could not be verified.");
+        return;
+      }
+      setEmail(normalizedEmail);
+      setPassword("");
+      setChallengeId(result.challengeId);
+      setMessage(result.message || "Check the authorized administrator inbox for a verification code.");
+    } catch {
+      setError("Administrator sign-in is temporarily unavailable. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    if (!client || !challengeId || !/^\d{6}$/.test(otp)) {
+      setError("Enter the six-digit verification code.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const response = await fetch("/api/admin/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challengeId, otp }),
+      });
+      const result = await response.json() as { session?: AdminSession; error?: string };
+      if (!response.ok || !result.session) {
+        setError(result.error || "The verification code could not be accepted.");
+        return;
+      }
+      const { error: sessionError } = await client.auth.setSession(result.session);
+      if (sessionError) {
+        setError("The administrator session could not be started. Please sign in again.");
+        setChallengeId("");
+        return;
+      }
+      navigate("/ashik-loves-jannat/dashboard", { replace: true });
+    } catch {
+      setError("Administrator verification is temporarily unavailable. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="page-container page-section narrow-shell auth-shell admin-login-shell">
+      <p className="eyebrow">Private access</p>
+      <h1 className="page-title">Administrator sign-in</h1>
+      <p className="page-intro">Verify your administrator password, then confirm the email code sent to your authorized address.</p>
+      {!client && <StatusMessage variant="error">Administrator authentication is unavailable until the Journal is configured.</StatusMessage>}
+      {message && <StatusMessage>{message}</StatusMessage>}
+      {error && <StatusMessage variant="error">{error}</StatusMessage>}
+      {!challengeId
+        ? <form className="account-form" onSubmit={(event) => void requestCode(event)} noValidate>
+            <TextField id="admin-email" label="Authorized email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
+            <TextField id="admin-password" label="Password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
+            <Button type="submit" disabled={busy || !client}>{busy ? "Verifying password…" : "Continue to email verification"}</Button>
+          </form>
+        : <form className="account-form" onSubmit={(event) => void verifyCode(event)} noValidate>
+            <p className="field-hint">A six-digit code was sent to {email}.</p>
+            <TextField id="admin-otp" label="Email verification code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+            <Button type="submit" disabled={busy || !client}>{busy ? "Verifying code…" : "Verify and open dashboard"}</Button>
+            <button className="text-button" type="button" disabled={busy} onClick={() => { setChallengeId(""); setOtp(""); setPassword(""); setMessage(""); setError(""); }}>Start over</button>
+          </form>}
+    </main>
+  );
+}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { ActionLink } from "../components/ActionLink";
 import { Button } from "../components/Button";
 import { StatusMessage } from "../components/StatusMessage";
@@ -22,22 +23,46 @@ type MemberProfile = {
   department: string | null;
   favorite_categories: string[];
   avatar_path: string | null;
+  student_id_number: string | null;
+  verification_document_path: string | null;
+  verification_status: "unverified" | "pending" | "verified" | "rejected";
+  verification_submitted_at: string | null;
+  verified_at: string | null;
+  verification_note: string | null;
 };
 
 type FavoriteCategory = { slug: string; name: string; sort_order: number };
+type MemberArticle = {
+  id: string;
+  title: string;
+  slug: string;
+  status: "draft" | "published" | "hidden";
+  published_at: string | null;
+};
 
-const profileColumns = "full_name,username,phone_number,phone_verified,email,email_verified,university_college,department,favorite_categories,avatar_path";
+const profileColumns = "full_name,username,phone_number,phone_verified,email,email_verified,university_college,department,favorite_categories,avatar_path,student_id_number,verification_document_path,verification_status,verification_submitted_at,verified_at,verification_note";
 const imageTypes: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
 };
 const maxAvatarBytes = 2 * 1024 * 1024;
+const verificationDocumentTypes: Record<string, string> = {
+  "application/pdf": "pdf",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+const maxVerificationDocumentBytes = 10 * 1024 * 1024;
 
 export function ProfilePage() {
-  const { client, user } = useAuth();
+  const { client, user, memberAccess } = useAuth();
   const [profile, setProfile] = useState<MemberProfile | null>(null);
   const [categories, setCategories] = useState<FavoriteCategory[]>([]);
+  const [memberArticles, setMemberArticles] = useState<MemberArticle[]>([]);
+  const [articleViews, setArticleViews] = useState<Record<string, number>>({});
+  const [profileViews, setProfileViews] = useState(0);
+  const [dashboardError, setDashboardError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -50,7 +75,10 @@ export function ProfilePage() {
   const [avatarUrl, setAvatarUrl] = useState("");
   const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
   const [selectedPreview, setSelectedPreview] = useState("");
+  const [selectedVerificationDocument, setSelectedVerificationDocument] = useState<File | null>(null);
+  const isVerified = memberAccess?.verification_status === "verified";
   const photoInput = useRef<HTMLInputElement>(null);
+  const verificationDocumentInput = useRef<HTMLInputElement>(null);
   const userId = user?.id;
 
   useEffect(() => {
@@ -70,9 +98,10 @@ export function ProfilePage() {
           return;
         }
 
-        const [profileResult, categoryResult] = await Promise.all([
+        const [profileResult, categoryResult, articleResult] = await Promise.all([
           client.from("profiles").select(profileColumns).eq("id", userId).single(),
           client.from("favorite_book_categories").select("slug,name,sort_order").eq("is_active", true).order("sort_order"),
+          client.from("articles").select("id,title,slug,status,published_at").eq("author_id", userId).order("updated_at", { ascending: false }).limit(100),
         ]);
         if (!active) return;
         if (profileResult.error || !profileResult.data) {
@@ -85,6 +114,26 @@ export function ProfilePage() {
           setError("Reading preferences could not be loaded. Please refresh and try again.");
         } else {
           setCategories((categoryResult.data ?? []) as FavoriteCategory[]);
+        }
+        if (articleResult.error) {
+          setDashboardError("Your article dashboard could not be loaded.");
+        } else {
+          const articles = (articleResult.data ?? []) as MemberArticle[];
+          setMemberArticles(articles);
+          const [viewResult, profileViewResult] = await Promise.all([
+            articles.length
+              ? client.from("article_views").select("article_id").in("article_id", articles.map((article) => article.id))
+              : Promise.resolve({ data: [], error: null }),
+            client.from("profile_views").select("profile_id", { count: "exact", head: true }).eq("profile_id", userId),
+          ]);
+          if (viewResult.error || profileViewResult.error) {
+            setDashboardError("Some engagement statistics could not be loaded.");
+          } else {
+            const counts: Record<string, number> = {};
+            for (const row of viewResult.data ?? []) counts[row.article_id as string] = (counts[row.article_id as string] ?? 0) + 1;
+            setArticleViews(counts);
+            setProfileViews(profileViewResult.count ?? 0);
+          }
         }
         setLoading(false);
       } catch {
@@ -149,6 +198,24 @@ export function ProfilePage() {
     setSelectedPhoto(file);
   }
 
+  function handleVerificationDocumentSelect(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setError("");
+    setMessage("");
+    if (!verificationDocumentTypes[file.type]) {
+      setError("Choose a PDF, JPEG, PNG, or WebP scan or photograph of your student ID/NID.");
+      event.target.value = "";
+      return;
+    }
+    if (file.size > maxVerificationDocumentBytes) {
+      setError("Verification documents must be 10 MB or smaller.");
+      event.target.value = "";
+      return;
+    }
+    setSelectedVerificationDocument(file);
+  }
+
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!client || !user || !profile) return;
@@ -170,8 +237,19 @@ export function ProfilePage() {
       setError("Enter a valid Bangladesh mobile number or an international number with its + country code.");
       return;
     }
+    const studentIdNumber = profile.student_id_number?.trim() ?? "";
+    if (studentIdNumber.length < 4 || studentIdNumber.length > 80) {
+      setError("Enter a student ID or NID between 4 and 80 characters.");
+      return;
+    }
+    if (!profile.verification_document_path && !selectedVerificationDocument) {
+      setError("Upload a student ID/NID photograph or scan before submitting for verification.");
+      return;
+    }
 
     setSaving(true);
+    let uploadedDocumentPath: string | null = null;
+    let documentCleanupFailed = false;
     try {
       if (username !== profile.username) {
         const { data: available, error: usernameError } = await client.rpc("username_is_available", { _username: username });
@@ -185,6 +263,22 @@ export function ProfilePage() {
         }
       }
 
+      if (selectedVerificationDocument) {
+        const extension = verificationDocumentTypes[selectedVerificationDocument.type];
+        uploadedDocumentPath = `${user.id}/${crypto.randomUUID()}.${extension}`;
+        const { error: documentUploadError } = await client.storage
+          .from("identity-documents")
+          .upload(uploadedDocumentPath, selectedVerificationDocument, {
+            cacheControl: "3600",
+            contentType: selectedVerificationDocument.type,
+            upsert: false,
+          });
+        if (documentUploadError) {
+          setError("The verification document could not be uploaded. Your existing profile was not changed.");
+          return;
+        }
+      }
+
       const { data, error: saveError } = await client
         .from("profiles")
         .update({
@@ -194,21 +288,34 @@ export function ProfilePage() {
           university_college: profile.university_college?.trim() || null,
           department: profile.department?.trim() || null,
           favorite_categories: profile.favorite_categories,
+          student_id_number: studentIdNumber,
+          verification_document_path: uploadedDocumentPath ?? profile.verification_document_path,
         })
         .eq("id", user.id)
         .select(profileColumns)
         .single();
 
       if (saveError || !data) {
+        if (uploadedDocumentPath) await client.storage.from("identity-documents").remove([uploadedDocumentPath]);
         const duplicateUsername = saveError?.code === "23505";
         setError(duplicateUsername
           ? "That username was just claimed. Choose another one."
-          : "Your profile could not be saved. Check your connection and try again.");
+          : saveError?.code === "42501"
+            ? "Verified profile details are locked. Contact an administrator if a correction is needed."
+            : "Your profile could not be saved. Check your connection and try again.");
         return;
+      }
+      if (uploadedDocumentPath && profile.verification_document_path) {
+        const { error: cleanupError } = await client.storage.from("identity-documents").remove([profile.verification_document_path]);
+        documentCleanupFailed = Boolean(cleanupError);
       }
       setProfile(data as MemberProfile);
       setEmailDraft((data as MemberProfile).email ?? "");
-      setMessage("Your profile has been saved.");
+      setSelectedVerificationDocument(null);
+      if (verificationDocumentInput.current) verificationDocumentInput.current.value = "";
+      setMessage(documentCleanupFailed
+        ? "Your verification request was saved, but an older document could not be removed."
+        : "Your profile has been submitted for administrator verification.");
     } catch {
       setError("A network error interrupted the save. Please try again.");
     } finally {
@@ -344,6 +451,12 @@ export function ProfilePage() {
   }
 
   const photoSource = selectedPreview || avatarUrl;
+  const verificationStateText = {
+    unverified: "Complete your profile and submit an ID document for review.",
+    pending: "Your identity details are waiting for administrator review.",
+    verified: "Your profile has been verified. Submitted profile details are locked.",
+    rejected: profile.verification_note || "Your verification was not approved. Update the details and resubmit.",
+  }[profile.verification_status];
 
   return (
     <section className="page-container page-section profile-shell" aria-labelledby="profile-title">
@@ -362,46 +475,89 @@ export function ProfilePage() {
         <div className="avatar-controls">
           <h2 id="photo-title">Profile photo</h2>
           <p>JPEG, PNG, or WebP, up to 2 MB. Photos are stored privately.</p>
-          <input ref={photoInput} className="visually-hidden" id="avatar-file" type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoSelect} disabled={photoBusy} />
-          <label className="button button--secondary file-picker" htmlFor="avatar-file">Choose photo</label>
-          {selectedPhoto && <div className="avatar-actions">
+          <input ref={photoInput} className="visually-hidden" id="avatar-file" type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoSelect} disabled={photoBusy || isVerified} />
+          {!isVerified && <label className="button button--secondary file-picker" htmlFor="avatar-file">Choose photo</label>}
+          {selectedPhoto && !isVerified && <div className="avatar-actions">
             <Button type="button" disabled={photoBusy} onClick={() => { void uploadPhoto(); }}>{photoBusy ? "Uploading…" : "Upload photo"}</Button>
             <Button type="button" variant="secondary" disabled={photoBusy} onClick={() => { setSelectedPhoto(null); if (photoInput.current) photoInput.current.value = ""; }}>Cancel</Button>
           </div>}
-          {!selectedPhoto && profile.avatar_path && <Button type="button" variant="secondary" disabled={photoBusy} onClick={() => { void removePhoto(); }}>{photoBusy ? "Removing…" : "Remove photo"}</Button>}
+          {!isVerified && !selectedPhoto && profile.avatar_path && <Button type="button" variant="secondary" disabled={photoBusy} onClick={() => { void removePhoto(); }}>{photoBusy ? "Removing…" : "Remove photo"}</Button>}
         </div>
+      </section>
+
+      <section className={`verification-card verification-card--${profile.verification_status}`} aria-live="polite">
+        <p className="eyebrow">Profile verification · {profile.verification_status}</p>
+        <p>{verificationStateText}</p>
+        {profile.verified_at && <p>Verified {new Intl.DateTimeFormat("en", { dateStyle: "long" }).format(new Date(profile.verified_at))}.</p>}
+      </section>
+
+      <section className="member-dashboard-section" aria-labelledby="member-dashboard-title">
+        <div className="section-heading">
+          <div><p className="eyebrow">Your Journal</p><h2 id="member-dashboard-title">Member dashboard</h2></div>
+          {isVerified && !memberAccess?.posting_blocked && <ActionLink to="/write">Create an article</ActionLink>}
+        </div>
+        {dashboardError && <StatusMessage variant="error">{dashboardError}</StatusMessage>}
+        <div className="member-stat-grid" aria-label="Your engagement statistics">
+          <div><span>Articles</span><strong>{memberArticles.length}</strong></div>
+          <div><span>Article views</span><strong>{Object.values(articleViews).reduce((total, count) => total + count, 0)}</strong></div>
+          <div><span>Profile views</span><strong>{profileViews}</strong></div>
+        </div>
+        {memberAccess?.posting_blocked && <StatusMessage variant="error">Posting is temporarily restricted on your account.</StatusMessage>}
+        {memberArticles.length > 0
+          ? <div className="member-article-list">
+              {memberArticles.map((article) => <article className="member-article-row" key={article.id}>
+                <div>
+                  <h3>{article.status === "published" ? <Link to={`/articles/${encodeURIComponent(article.slug)}`}>{article.title}</Link> : article.title}</h3>
+                  <p><span className={`article-status article-status--${article.status}`}>{article.status}</span>{article.published_at && <> · <time dateTime={article.published_at}>{new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(article.published_at))}</time></>}</p>
+                </div>
+                <div className="member-article-actions">
+                  <span>{articleViews[article.id] ?? 0} views</span>
+                  {isVerified && !memberAccess?.posting_blocked && <Link className="text-link" to={`/write?article=${encodeURIComponent(article.id)}`}>Edit</Link>}
+                </div>
+              </article>)}
+            </div>
+          : <p className="editorial-empty">Your drafts and published articles will appear here.</p>}
+        {!isVerified && <p className="field-hint">Publishing tools unlock after administrator verification.</p>}
       </section>
 
       <form className="profile-form" onSubmit={saveProfile} noValidate>
         <div className="profile-form-grid">
-          <TextField id="profile-full-name" label="Full name" autoComplete="name" maxLength={120} required value={profile.full_name ?? ""} onChange={(event) => setProfile({ ...profile, full_name: event.target.value })} />
-          <TextField id="profile-username" label="Username" autoComplete="username" autoCapitalize="none" maxLength={30} required value={profile.username ?? ""} onChange={(event) => setProfile({ ...profile, username: event.target.value })} />
+          <TextField id="profile-full-name" label="Full name" autoComplete="name" maxLength={120} required disabled={isVerified} value={profile.full_name ?? ""} onChange={(event) => setProfile({ ...profile, full_name: event.target.value })} />
+          <TextField id="profile-username" label="Username" autoComplete="username" autoCapitalize="none" maxLength={30} required disabled={isVerified} value={profile.username ?? ""} onChange={(event) => setProfile({ ...profile, username: event.target.value })} />
           <div className="field">
             <label className="field-label" htmlFor="profile-phone">Phone number</label>
-            <input className="field-input" id="profile-phone" type="tel" autoComplete="tel" value={profile.phone_number ?? ""} onChange={(event) => setProfile({ ...profile, phone_number: event.target.value })} aria-describedby="phone-status" />
+            <input className="field-input" id="profile-phone" type="tel" autoComplete="tel" disabled={isVerified} value={profile.phone_number ?? ""} onChange={(event) => setProfile({ ...profile, phone_number: event.target.value })} aria-describedby="phone-status" />
             <p className="field-hint" id="phone-status">{profile.phone_verified ? "Verified through Supabase Auth." : "Private and unverified. SMS verification is not configured."}</p>
           </div>
           <div className="field">
             <span className="field-label">Email address</span>
             <p className="profile-contact-value">{profile.email || "No email on file"} <span className={profile.email_verified ? "verification-state verification-state--verified" : "verification-state"}>{profile.email_verified ? "Verified" : "Unverified"}</span></p>
           </div>
-          <TextField id="profile-university" label="University / College" maxLength={160} value={profile.university_college ?? ""} onChange={(event) => setProfile({ ...profile, university_college: event.target.value })} />
-          <TextField id="profile-department" label="Department" maxLength={160} value={profile.department ?? ""} onChange={(event) => setProfile({ ...profile, department: event.target.value })} />
+          <TextField id="profile-university" label="University / College" maxLength={160} disabled={isVerified} value={profile.university_college ?? ""} onChange={(event) => setProfile({ ...profile, university_college: event.target.value })} />
+          <TextField id="profile-department" label="Department" maxLength={160} disabled={isVerified} value={profile.department ?? ""} onChange={(event) => setProfile({ ...profile, department: event.target.value })} />
+          <TextField id="profile-student-id" label="Student ID or NID" maxLength={80} required disabled={isVerified} value={profile.student_id_number ?? ""} onChange={(event) => setProfile({ ...profile, student_id_number: event.target.value })} />
         </div>
 
         <fieldset className="favorite-categories">
           <legend>Favorite book categories</legend>
           <div className="category-options">
             {categories.map((category) => <label className="checkbox-option" key={category.slug}>
-              <input type="checkbox" checked={profile.favorite_categories.includes(category.slug)} onChange={() => toggleCategory(category.slug)} />
+              <input type="checkbox" disabled={isVerified} checked={profile.favorite_categories.includes(category.slug)} onChange={() => toggleCategory(category.slug)} />
               <span>{category.name}</span>
             </label>)}
           </div>
         </fieldset>
-        <Button type="submit" disabled={saving}>{saving ? "Saving profile…" : "Save profile"}</Button>
+        <div className="field verification-document-field">
+          <label className="field-label" htmlFor="verification-document">Student ID/NID photo or scan</label>
+          <p className="field-hint">PDF, JPEG, PNG, or WebP, up to 10 MB. Only authorized administrators can view this document.</p>
+          <input ref={verificationDocumentInput} id="verification-document" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" disabled={isVerified} onChange={handleVerificationDocumentSelect} />
+          {selectedVerificationDocument && <p className="field-hint">Selected: {selectedVerificationDocument.name}</p>}
+          {profile.verification_document_path && !selectedVerificationDocument && <p className="field-hint">A document is on file and stored privately.</p>}
+        </div>
+        {!isVerified && <Button type="submit" disabled={saving}>{saving ? "Submitting…" : "Save profile and submit for verification"}</Button>}
       </form>
 
-      <section className="email-change-section" aria-labelledby="email-change-title">
+      {!isVerified && <section className="email-change-section" aria-labelledby="email-change-title">
         <h2 id="email-change-title">Change email address</h2>
         <p>Your saved address changes only after Supabase confirms the new email.</p>
         {emailError && <StatusMessage variant="error">{emailError}</StatusMessage>}
@@ -410,7 +566,7 @@ export function ProfilePage() {
           <TextField id="new-email" label="New email address" type="email" autoComplete="email" required value={emailDraft} onChange={(event) => setEmailDraft(event.target.value)} />
           <Button type="submit" variant="secondary" disabled={emailBusy}>{emailBusy ? "Sending…" : "Send verification link"}</Button>
         </form>
-      </section>
+      </section>}
     </section>
   );
 }

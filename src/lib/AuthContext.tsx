@@ -14,8 +14,16 @@ type AuthContextValue = {
   user: User | null;
   loading: boolean;
   isAdmin: boolean;
+  memberAccess: MemberAccess | null;
   authError: string | null;
   signOut: () => Promise<string | null>;
+};
+
+export type MemberAccess = {
+  verification_status: "unverified" | "pending" | "verified" | "rejected";
+  posting_blocked: boolean;
+  commenting_blocked: boolean;
+  restriction_expires_at: string | null;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -26,6 +34,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(Boolean(client));
   const [isAdmin, setIsAdmin] = useState(false);
+  const [memberAccess, setMemberAccess] = useState<MemberAccess | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -33,25 +42,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let mounted = true;
     let authEventHandled = false;
-    const refreshRole = async (nextSession: Session | null) => {
+    const refreshAccess = async (nextSession: Session | null) => {
       if (!nextSession?.user) {
-        if (mounted) setIsAdmin(false);
+        if (mounted) {
+          setIsAdmin(false);
+          setMemberAccess(null);
+        }
         return;
       }
-      const { data } = await client.rpc("has_role", {
-        _user_id: nextSession.user.id,
-        _role: "admin",
-      });
-      if (mounted) setIsAdmin(data === true);
+      try {
+        const [roleResult, accessResult] = await Promise.all([
+          client.rpc("is_journal_admin"),
+          client.rpc("member_access_status"),
+        ]);
+        if (!mounted) return;
+        setIsAdmin(!roleResult.error && roleResult.data === true);
+        const accessRows = accessResult.data as MemberAccess[] | null;
+        setMemberAccess(!accessResult.error && accessRows?.length ? accessRows[0] : null);
+        if (roleResult.error || accessResult.error) setAuthError("Account permissions could not be verified. Please refresh and try again.");
+      } catch {
+        if (mounted) {
+          setIsAdmin(false);
+          setMemberAccess(null);
+          setAuthError("A network error prevented account permission verification.");
+        }
+      }
     };
     const { data: { subscription } } = client.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted || event === "INITIAL_SESSION") return;
       authEventHandled = true;
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
-      void refreshRole(nextSession);
+      setLoading(true);
       setAuthError(null);
-      setLoading(false);
+      void refreshAccess(nextSession).finally(() => {
+        if (mounted) setLoading(false);
+      });
     });
 
     void (async () => {
@@ -82,7 +108,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         setSession(data.session);
         setUser(verified.user);
-        await refreshRole(data.session);
+        await refreshAccess(data.session);
+        if (!mounted) return;
         setLoading(false);
       } catch {
         if (!mounted || authEventHandled) return;
@@ -105,6 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(null);
       setUser(null);
       setIsAdmin(false);
+      setMemberAccess(null);
       setAuthError(null);
       return null;
     } catch {
@@ -113,7 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ client, session, user, loading, isAdmin, authError, signOut }}>
+    <AuthContext.Provider value={{ client, session, user, loading, isAdmin, memberAccess, authError, signOut }}>
       {children}
     </AuthContext.Provider>
   );

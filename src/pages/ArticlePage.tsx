@@ -8,6 +8,7 @@ import { useAuth } from "../lib/AuthContext";
 import { getPublishedArticleBySlug, getPublishedArticles, type ArticleDetail, type ArticleSummary } from "../lib/journal";
 import { env } from "../lib/env";
 import { usePageMeta } from "../lib/usePageMeta";
+import { getViewerKey } from "../lib/viewTracking";
 
 export function ArticlePage() {
   const { slug = "" } = useParams();
@@ -21,6 +22,7 @@ export function ArticlePage() {
   const [reportBusy, setReportBusy] = useState(false);
   const [reportMessage, setReportMessage] = useState("");
   const [reportError, setReportError] = useState("");
+  const [viewTrackingError, setViewTrackingError] = useState(false);
   const requestNumber = useRef(0);
   const authorName = article?.author?.display_name || (article?.author?.username ? `@${article.author.username}` : "Community author");
 
@@ -50,6 +52,11 @@ export function ArticlePage() {
         if (!active || thisRequest !== requestNumber.current) return;
         setArticle(result);
         if (!result) return;
+        const { error: trackingError } = await client.rpc("record_article_view", {
+          _article_id: result.id,
+          _viewer_key: getViewerKey("article", result.id),
+        });
+        if (trackingError && active) setViewTrackingError(true);
         const relatedPage = await getPublishedArticles(client, {
           categorySlug: result.category_slug,
           authorId: result.category_slug ? null : result.author_id,
@@ -146,6 +153,7 @@ export function ArticlePage() {
                     {article.cover_image_url && <figure className="article-cover-image"><img src={article.cover_image_url} alt={article.title} fetchPriority="high" /></figure>}
                     {article.excerpt && <p className="article-deck">{article.excerpt}</p>}
                     <RichTextContent content={article.content} imageUrls={article.image_urls} />
+                    {viewTrackingError && <StatusMessage variant="error">This visit could not be included in the article view statistics.</StatusMessage>}
 
                     <section className="article-report-section" aria-labelledby="report-title">
                       <div>

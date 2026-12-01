@@ -6,6 +6,7 @@ import { StatusMessage } from "../components/StatusMessage";
 import { useAuth } from "../lib/AuthContext";
 import { getPublicAuthor, getPublishedArticles, type ArticleSummary, type PublicAuthor } from "../lib/journal";
 import { usePageMeta } from "../lib/usePageMeta";
+import { getViewerKey } from "../lib/viewTracking";
 
 const pageSize = 12;
 
@@ -18,6 +19,7 @@ export function AuthorPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState("");
+  const [viewTrackingError, setViewTrackingError] = useState(false);
   const requestNumber = useRef(0);
 
   usePageMeta({
@@ -49,6 +51,11 @@ export function AuthorPage() {
         if (!active || thisRequest !== requestNumber.current) return;
         setAuthor(publicAuthor);
         if (!publicAuthor) return;
+        const { error: trackingError } = await client.rpc("record_profile_view", {
+          _profile_id: publicAuthor.id,
+          _viewer_key: getViewerKey("profile", publicAuthor.id),
+        });
+        if (trackingError && active) setViewTrackingError(true);
         const page = await getPublishedArticles(client, { authorId: publicAuthor.id, limit: pageSize });
         if (!active || thisRequest !== requestNumber.current) return;
         setArticles(page.articles);
@@ -102,6 +109,7 @@ export function AuthorPage() {
                     </div>
                   </header>
                   <section className="author-articles-section" aria-labelledby="author-articles-title">
+                    {viewTrackingError && <StatusMessage variant="error">This visit could not be included in profile view statistics.</StatusMessage>}
                     <div className="section-heading"><div><p className="eyebrow">From this contributor</p><h2 id="author-articles-title">Published articles</h2></div></div>
                     <ArticleGrid articles={articles} emptyMessage="This contributor has no published articles yet." />
                     {hasMore && <div className="load-more-row"><Button type="button" variant="secondary" disabled={loadingMore} onClick={() => { void loadMore(); }}>{loadingMore ? "Loading…" : "Load more"}</Button></div>}

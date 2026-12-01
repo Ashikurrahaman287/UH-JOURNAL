@@ -4,7 +4,7 @@ import { Button } from "./Button";
 import { useAuth } from "../lib/AuthContext";
 
 export function SiteLayout() {
-  const { user, loading, isAdmin, signOut } = useAuth();
+  const { user, loading, signOut } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [logoutError, setLogoutError] = useState("");
@@ -42,7 +42,6 @@ export function SiteLayout() {
               : user
                 ? <>
                     <NavLink to="/profile" onClick={() => setMenuOpen(false)}>My Account</NavLink>
-                    {isAdmin && <NavLink to="/admin" onClick={() => setMenuOpen(false)}>Moderation</NavLink>}
                     <Link className="nav-write" to="/write" onClick={() => setMenuOpen(false)}>Write an Article</Link>
                     <Button className="nav-logout" variant="secondary" type="button" disabled={logoutBusy} onClick={() => { void handleSignOut(); }}>{logoutBusy ? "Signing out…" : "Logout"}</Button>
                   </>

@@ -1,4 +1,8 @@
-export type VercelRequest = { method?: string };
+export type VercelRequest = {
+  method?: string;
+  body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
+};
 
 export type VercelResponse = {
   setHeader: (name: string, value: string) => void;

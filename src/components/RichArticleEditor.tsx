@@ -22,6 +22,7 @@ const StorageImage = Image.extend({
 type RichArticleEditorProps = {
   initialContent: JSONContent;
   disabled?: boolean;
+  allowImageInsert?: boolean;
   onContentChange: (content: JSONContent) => void;
   onEditorReady: (editor: Editor | null) => void;
   onAddLink: () => void;
@@ -59,6 +60,7 @@ function ToolButton({
 export function RichArticleEditor({
   initialContent,
   disabled = false,
+  allowImageInsert = true,
   onContentChange,
   onEditorReady,
   onAddLink,
@@ -146,7 +148,7 @@ export function RichArticleEditor({
           <ToolButton label="• List" title="Bulleted list" active={editor.isActive("bulletList")} disabled={disabled} onClick={() => editor.chain().focus().toggleBulletList().run()} />
           <ToolButton label="1. List" title="Numbered list" active={editor.isActive("orderedList")} disabled={disabled} onClick={() => editor.chain().focus().toggleOrderedList().run()} />
           <ToolButton label="Link" title="Insert or edit link" active={editor.isActive("link")} disabled={disabled} onClick={onAddLink} />
-          <ToolButton label="Image" title="Insert image" disabled={disabled} onClick={onAddImage} />
+          {allowImageInsert && <ToolButton label="Image" title="Insert image" disabled={disabled} onClick={onAddImage} />}
         </div>
         <div className="editor-tool-group editor-history-tools" role="group" aria-label="History">
           <ToolButton label="Undo" title="Undo" disabled={disabled || !editor.can().undo()} onClick={() => editor.chain().focus().undo().run()} />
