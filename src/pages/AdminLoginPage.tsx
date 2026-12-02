@@ -64,8 +64,8 @@ export function AdminLoginPage() {
     event.preventDefault();
     setError("");
     setMessage("");
-    if (!client || !challengeId || !/^\d{6}$/.test(otp)) {
-      setError("Enter the six-digit verification code.");
+    if (!client || !challengeId || !/^\d{8}$/.test(otp)) {
+      setError("Enter the eight-digit verification code.");
       return;
     }
 
@@ -110,8 +110,8 @@ export function AdminLoginPage() {
             <Button type="submit" disabled={busy || !client}>{busy ? "Verifying password…" : "Continue to email verification"}</Button>
           </form>
         : <form className="account-form" onSubmit={(event) => void verifyCode(event)} noValidate>
-            <p className="field-hint">A six-digit code was sent to {email}.</p>
-            <TextField id="admin-otp" label="Email verification code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+            <p className="field-hint">An eight-digit code was sent to {email}.</p>
+            <TextField id="admin-otp" label="Eight-digit email code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{8}" maxLength={8} required value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 8))} />
             <Button type="submit" disabled={busy || !client}>{busy ? "Verifying code…" : "Verify and open dashboard"}</Button>
             <button className="text-button" type="button" disabled={busy} onClick={() => { setChallengeId(""); setOtp(""); setPassword(""); setMessage(""); setError(""); }}>Start over</button>
           </form>}

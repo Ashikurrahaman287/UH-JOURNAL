@@ -31,8 +31,8 @@ export default async function handler(request: VercelRequest, response: VercelRe
   const body = request.body as RequestBody | null;
   const challengeId = typeof body?.challengeId === "string" ? body.challengeId : "";
   const otp = typeof body?.otp === "string" ? body.otp.trim() : "";
-  if (!/^[0-9a-f-]{36}$/i.test(challengeId) || !/^\d{6}$/.test(otp)) {
-    respond(response, 400, { error: "Enter the six-digit verification code." });
+  if (!/^[0-9a-f-]{36}$/i.test(challengeId) || !/^\d{8}$/.test(otp)) {
+    respond(response, 400, { error: "Enter the eight-digit verification code." });
     return;
   }
 

@@ -54,8 +54,8 @@ export function SignupPage() {
     setMessage("");
     if (!client || !sentTo) return;
     const token = otp.trim();
-    if (!/^\d{6}$/.test(token)) {
-      setError("Enter the six-digit code from your email.");
+    if (!/^\d{8}$/.test(token)) {
+      setError("Enter the eight-digit code from your email.");
       return;
     }
 
@@ -118,15 +118,15 @@ export function SignupPage() {
                 <p className="field-hint">Enter the code sent to <strong>{sentTo}</strong>.</p>
                 <TextField
                   id="signup-otp"
-                  label="Six-digit email code"
+                  label="Eight-digit email code"
                   type="text"
                   inputMode="numeric"
                   autoComplete="one-time-code"
-                  pattern="[0-9]{6}"
-                  maxLength={6}
+                  pattern="[0-9]{8}"
+                  maxLength={8}
                   required
                   value={otp}
-                  onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                  onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 8))}
                 />
                 <div className="member-form-actions">
                   <Button type="submit" disabled={busy || !client} aria-busy={busy}>
