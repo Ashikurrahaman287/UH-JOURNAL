@@ -11,7 +11,8 @@ export type VercelResponse = {
 };
 
 export function getSiteOrigin() {
-  const configured = process.env.VITE_SITE_URL?.trim();
+  const configured = process.env.SITE_URL?.trim()
+    || process.env.VITE_SITE_URL?.trim();
   if (!configured) return null;
   try {
     const parsed = new URL(configured);

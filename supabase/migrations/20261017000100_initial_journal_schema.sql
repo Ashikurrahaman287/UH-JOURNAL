@@ -765,7 +765,7 @@ BEGIN
 END;
 $block$;
 
-ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+-- Supabase Storage owns this table and provisions it with RLS enabled.
 GRANT SELECT ON storage.objects TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON storage.objects TO authenticated;
 

@@ -56,8 +56,10 @@ export const authorizedAdminEmails = new Set([
 ]);
 
 export function getAdminAuthConfig() {
-  const url = process.env.VITE_SUPABASE_URL?.trim();
-  const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
+  const url = process.env.SUPABASE_URL?.trim()
+    || process.env.VITE_SUPABASE_URL?.trim();
+  const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY?.trim()
+    || process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
     || process.env.VITE_SUPABASE_ANON_KEY?.trim();
   const serverKey = process.env.SUPABASE_SECRET_KEY?.trim()
     || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();

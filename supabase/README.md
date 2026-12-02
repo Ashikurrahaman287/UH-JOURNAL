@@ -22,8 +22,8 @@ The local project ID in `config.toml` is only a CLI alias. It is not a hosted pr
 4. Link only the confirmed Library project: `supabase link --project-ref <LIBRARY_PROJECT_REF>`.
 5. Review the pending migration with `supabase db push --dry-run`.
 6. After checking the target project and approving the SQL, explicitly apply the reconciled migrations with `supabase db push`.
-7. Add the existing project's URL and publishable key to the local `.env.local` as `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The publishable key is intended for browser use; keep the secret key out of browser code and all `VITE_` variables.
-8. In Vercel, set `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_SITE_URL` for the applicable deployment environment. `VITE_SITE_URL` must be the confirmed Journal origin, such as `https://journal.undergraduatehub.com`, with no path suffix.
+7. Add the existing project's URL and publishable key to the local `.env.local` as `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. The publishable key is intended for browser use; keep the secret key out of browser code.
+8. In Vercel, set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `SITE_URL` for the applicable deployment environment. `SITE_URL` must be the confirmed Journal origin, such as `https://journal.undergraduatehub.com`, with no path suffix.
 
 The local `.env.local` uses the supplied project URL and publishable key, and remains ignored by Git. No remote project link, migration, bucket, policy, or schema change has been applied. Production integration remains blocked on reconciling the Journal schema with the existing Library database.
 
@@ -45,7 +45,7 @@ ON CONFLICT (user_id, role) DO NOTHING;
 - The administrator sign-in and dashboard are intentionally unlinked from public pages, and `/admin` is not a route. The route name is not a security control: database RLS, allowlisted email checks, trusted RPC authorization, and the server-side OTP flow enforce access.
 - Member verification data is private. Identity documents accept PDF/JPEG/PNG/WebP up to 10 MiB. Verify the Supabase Auth email provider is authenticated and deliverable, and test password, OTP expiry, wrong-code attempt limits, user-level RLS, verification approval/rejection, and restriction expiry in a staging project before launch.
 
-The Vercel rewrites route `/robots.txt` and `/sitemap.xml` to serverless handlers. The sitemap queries only published articles, active article categories, and the approved `public_author_profiles` view using the publishable key and existing RLS. It contains no drafts. The canonical URL and sitemap origin are omitted or unavailable until `VITE_SITE_URL` is configured.
+The Vercel rewrites route `/robots.txt` and `/sitemap.xml` to serverless handlers. The sitemap queries only published articles, active article categories, and the approved `public_author_profiles` view using the publishable key and existing RLS. It contains no drafts. The canonical URL and sitemap origin are omitted or unavailable until `SITE_URL` is configured.
 
 The public search RPC is `search_published_articles`. It uses a generated full-text vector for titles and excerpts, is `SECURITY INVOKER`, explicitly filters `status = 'published'`, relies on the existing article RLS policy, and bounds each result page. The additional Storage policy grants reads only when an object is the cover of a published article.
 
