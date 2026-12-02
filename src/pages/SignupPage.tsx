@@ -4,134 +4,43 @@ import { Button } from "../components/Button";
 import { StatusMessage } from "../components/StatusMessage";
 import { TextField } from "../components/TextField";
 import { useAuth } from "../lib/AuthContext";
-import {
-  isValidEmail,
-  isValidUsername,
-  normalizePhoneNumber,
-  normalizeUsername,
-  validatePassword,
-} from "../lib/memberValidation";
+import { isValidEmail } from "../lib/memberValidation";
 
 export function SignupPage() {
   const { client } = useAuth();
-  const [fullName, setFullName] = useState("");
-  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
-  const [phoneNumber, setPhoneNumber] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPasswords, setShowPasswords] = useState(false);
+  const [sentTo, setSentTo] = useState("");
+  const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [usernameState, setUsernameState] = useState<"idle" | "checking" | "available" | "taken" | "error">("idle");
 
-  async function checkUsername(value: string) {
-    const normalized = normalizeUsername(value);
-    setUsername(normalized);
-    if (!isValidUsername(normalized)) {
-      setUsernameState("idle");
-      return null;
-    }
-    if (!client) {
-      setUsernameState("error");
-      return null;
-    }
-
-    setUsernameState("checking");
-    try {
-      const { data, error: checkError } = await client.rpc("username_is_available", {
-        _username: normalized,
-      });
-      if (checkError || typeof data !== "boolean") {
-        setUsernameState("error");
-        return null;
-      }
-      setUsernameState(data ? "available" : "taken");
-      return data;
-    } catch {
-      setUsernameState("error");
-      return null;
-    }
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function sendCode(address: string) {
     setError("");
     setMessage("");
-
-    const normalizedName = fullName.trim();
-    const normalizedUsername = normalizeUsername(username);
-    const normalizedEmail = email.trim().toLowerCase();
-    const normalizedPhone = normalizePhoneNumber(phoneNumber);
-    const passwordError = validatePassword(password);
-
+    const normalizedEmail = address.trim().toLowerCase();
     if (!client) {
-      setError("Member accounts are not available until this Journal is connected to Supabase.");
-      return;
-    }
-    if (normalizedName.length < 2 || normalizedName.length > 120) {
-      setError("Enter a full name between 2 and 120 characters.");
-      return;
-    }
-    if (!isValidUsername(normalizedUsername)) {
-      setError("Usernames must be 3–30 characters and use only letters, numbers, or underscores.");
+      setError("Member accounts are unavailable until Supabase is configured.");
       return;
     }
     if (!isValidEmail(normalizedEmail)) {
       setError("Enter a valid email address.");
       return;
     }
-    if (!normalizedPhone) {
-      setError("Enter a valid Bangladesh mobile number or an international number with its + country code.");
-      return;
-    }
-    if (passwordError) {
-      setError(passwordError);
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError("The passwords do not match.");
-      return;
-    }
 
     setBusy(true);
     try {
-      const available = await checkUsername(normalizedUsername);
-      if (available !== true) {
-        setError(available === null
-          ? "Username availability could not be checked. Please try again."
-          : "That username is already taken. Choose another one.");
-        return;
-      }
-
-      const { data, error: signupError } = await client.auth.signUp({
+      const { error: requestError } = await client.auth.signInWithOtp({
         email: normalizedEmail,
-        password,
-        options: {
-          data: {
-            full_name: normalizedName,
-            username: normalizedUsername,
-            phone_number: normalizedPhone,
-          },
-          emailRedirectTo: `${window.location.origin}/login`,
-        },
+        options: { shouldCreateUser: true },
       });
-
-      if (signupError) {
-        const isUsernameConflict = /profiles_username_lower_unique_idx|profiles_username_key|duplicate key/i.test(signupError.message);
-        setError(isUsernameConflict
-          ? "That username was just claimed. Choose another one."
-          : "We could not complete registration with those details. If you already have an account, sign in or reset your password.");
+      if (requestError) {
+        setError("A verification code could not be sent. Check the email address and try again.");
         return;
       }
-
-      if (data.session) {
-        setMessage("Account created. Opening your profile…");
-        return;
-      }
-
-      setMessage("If this email address can be registered, check its inbox for a confirmation link. Sign in after confirming to finish setting up your profile.");
+      setSentTo(normalizedEmail);
+      setOtp("");
+      setMessage("If this address can be registered, a one-time code has been sent.");
     } catch {
       setError("A network error interrupted registration. Please try again.");
     } finally {
@@ -139,43 +48,103 @@ export function SignupPage() {
     }
   }
 
-  const usernameMessage = usernameState === "checking"
-    ? "Checking username…"
-    : usernameState === "available"
-      ? "Username available"
-      : usernameState === "taken"
-        ? "Username already taken"
-        : usernameState === "error"
-          ? "Availability check unavailable"
-          : "Use 3–30 letters, numbers, or underscores.";
+  async function verifyCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    if (!client || !sentTo) return;
+    const token = otp.trim();
+    if (!/^\d{6}$/.test(token)) {
+      setError("Enter the six-digit code from your email.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const { error: verifyError } = await client.auth.verifyOtp({
+        email: sentTo,
+        token,
+        type: "email",
+      });
+      if (verifyError) {
+        setError("That code is invalid or expired. Request a fresh code and try again.");
+        return;
+      }
+      setMessage("Email verified. Continue to My Account to complete your profile.");
+    } catch {
+      setError("A network error interrupted verification. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <section className="page-container page-section narrow-shell auth-shell" aria-labelledby="signup-title">
-      <p className="eyebrow">Join the community</p>
-      <h1 id="signup-title" className="page-title">Make room for your voice.</h1>
-      <p className="page-intro">One account opens the door to a journal written by its community.</p>
+    <main className="page-container member-form-page-shell" aria-labelledby="signup-title">
+      <div className="member-form-narrow member-login-content">
+        <p className="eyebrow">Member access</p>
+        <h1 id="signup-title" className="display-font">Create a Journal account</h1>
+        <p className="member-login-description">Start with your email. After you verify it, you can add your profile details.</p>
 
-      {!client && <StatusMessage variant="error">Supabase is not configured yet. No account details will be sent.</StatusMessage>}
-      {message && <StatusMessage>{message}</StatusMessage>}
-      {error && <StatusMessage variant="error">{error}</StatusMessage>}
+        {!client && <StatusMessage variant="error">Supabase is not configured yet. No account details will be sent.</StatusMessage>}
+        {message && <StatusMessage>{message}</StatusMessage>}
+        {error && <StatusMessage variant="error">{error}</StatusMessage>}
 
-      {!message && <form className="account-form" onSubmit={handleSubmit} noValidate>
-        <TextField id="full-name" label="Full name" autoComplete="name" maxLength={120} required value={fullName} onChange={(event) => setFullName(event.target.value)} />
-        <div className="username-field">
-          <TextField id="username" label="Username" autoComplete="username" autoCapitalize="none" maxLength={30} required value={username} onChange={(event) => { setUsername(event.target.value); setUsernameState("idle"); }} onBlur={() => { void checkUsername(username); }} aria-describedby="username-help" />
-          <p className={`field-hint username-hint username-hint--${usernameState}`} id="username-help">{usernameMessage}</p>
-        </div>
-        <TextField id="signup-email" label="Email address" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
-        <TextField id="signup-phone" label="Phone number" type="tel" autoComplete="tel" placeholder="01XXXXXXXXX or +country code" required value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} aria-describedby="phone-help" />
-        <p className="field-hint" id="phone-help">Bangladesh mobile numbers are saved with +880. Other countries need a + country code. This number is private and not SMS-verified.</p>
-        <TextField id="signup-password" label="Password" type={showPasswords ? "text" : "password"} autoComplete="new-password" required value={password} onChange={(event) => setPassword(event.target.value)} aria-describedby="password-help" />
-        <p className="field-hint" id="password-help">At least 10 characters, including uppercase, lowercase, and a number.</p>
-        <TextField id="confirm-password" label="Confirm password" type={showPasswords ? "text" : "password"} autoComplete="new-password" required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
-        <button className="password-toggle" type="button" onClick={() => setShowPasswords((visible) => !visible)} aria-pressed={showPasswords}>{showPasswords ? "Hide passwords" : "Show passwords"}</button>
-        <Button type="submit" disabled={busy || !client}>{busy ? "Creating account…" : "Create account"}</Button>
-      </form>}
+        <section className="member-auth-panel" aria-labelledby="signup-panel-title">
+          <header className="member-auth-heading">
+            <p className="eyebrow">Secure member access</p>
+            <h2 id="signup-panel-title">{sentTo ? "Verify your email" : "Sign up with email"}</h2>
+          </header>
+          {!sentTo
+            ? <form className="member-form" onSubmit={(event) => { event.preventDefault(); void sendCode(email); }} noValidate>
+                <TextField
+                  id="signup-email"
+                  label="Email address"
+                  type="email"
+                  autoComplete="email"
+                  autoCapitalize="none"
+                  inputMode="email"
+                  placeholder="name@example.com"
+                  required
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+                <div className="member-form-actions">
+                  <Button type="submit" disabled={busy || !client} aria-busy={busy}>
+                    {busy ? "Sending code…" : "Send verification code"}
+                  </Button>
+                </div>
+              </form>
+            : <form className="member-form" onSubmit={(event) => void verifyCode(event)} noValidate>
+                <p className="field-hint">Enter the code sent to <strong>{sentTo}</strong>.</p>
+                <TextField
+                  id="signup-otp"
+                  label="Six-digit email code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  required
+                  value={otp}
+                  onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                />
+                <div className="member-form-actions">
+                  <Button type="submit" disabled={busy || !client} aria-busy={busy}>
+                    {busy ? "Verifying…" : "Verify email"}
+                  </Button>
+                </div>
+                <button className="text-button" type="button" disabled={busy} onClick={() => { setSentTo(""); setOtp(""); setMessage(""); setError(""); }}>
+                  Use a different email
+                </button>
+                <button className="text-button" type="button" disabled={busy} onClick={() => { void sendCode(sentTo); }}>
+                  Send a new code
+                </button>
+              </form>}
+        </section>
 
-      <p className="page-footnote">Already a member? <ActionLink to="/login" variant="secondary">Sign in</ActionLink></p>
-    </section>
+        <p className="member-login-note">After verification, you’ll be taken to My Account to submit your profile for review.</p>
+        <p className="page-footnote">Already a member? <ActionLink to="/login" variant="secondary">Sign in</ActionLink></p>
+      </div>
+    </main>
   );
 }

@@ -78,30 +78,43 @@ export function LoginPage() {
   }
 
   return (
-    <section className="page-container page-section narrow-shell auth-shell" aria-labelledby="login-title">
-      <p className="eyebrow">Member access</p>
-      <h1 id="login-title" className="page-title">Welcome back.</h1>
-      <p className="page-intro">Sign in with a one-time code sent to your email.</p>
+    <main className="page-container member-form-page-shell" aria-labelledby="login-title">
+      <div className="member-form-narrow member-login-content">
+        <p className="eyebrow">Member access</p>
+        <h1 id="login-title" className="display-font">Journal Member Login</h1>
+        <p className="member-login-description">Sign in or create an account with a one-time code sent to your email.</p>
 
-      {!client && <StatusMessage variant="error">Supabase is not configured yet. No credentials will be collected.</StatusMessage>}
-      {message && <StatusMessage>{message}</StatusMessage>}
-      {error && <StatusMessage variant="error">{error}</StatusMessage>}
+        {!client && <StatusMessage variant="error">Supabase is not configured yet. No credentials will be collected.</StatusMessage>}
+        {message && <StatusMessage>{message}</StatusMessage>}
+        {error && <StatusMessage variant="error">{error}</StatusMessage>}
 
-      {!sentTo
-        ? <form className="account-form" onSubmit={(event) => { event.preventDefault(); void sendCode(); }} noValidate>
-            <TextField id="login-email" label="Email address" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
-            <Button type="submit" disabled={busy || !client}>{busy ? "Sending code…" : "Email me a sign-in code"}</Button>
-          </form>
-        : <form className="account-form" onSubmit={(event) => void verifyCode(event)} noValidate>
-            <p className="field-hint">Enter the code sent to <strong>{sentTo}</strong>.</p>
-            <TextField id="login-otp" label="Six-digit email code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} />
-            <Button type="submit" disabled={busy || !client}>{busy ? "Verifying…" : "Verify and open My Account"}</Button>
-            <button className="text-button" type="button" disabled={busy} onClick={() => { setSentTo(""); setOtp(""); setMessage(""); setError(""); }}>Use a different email</button>
-            <button className="text-button" type="button" disabled={busy} onClick={() => { setOtp(""); void sendCode(); }}>Send a new code</button>
-          </form>}
+        <section className="member-auth-panel" aria-labelledby="login-panel-title">
+          <header className="member-auth-heading">
+            <p className="eyebrow">Secure member access</p>
+            <h2 id="login-panel-title">{sentTo ? "Enter your verification code" : "Sign in to your account"}</h2>
+          </header>
+          {!sentTo
+            ? <form className="member-form" onSubmit={(event) => { event.preventDefault(); void sendCode(); }} noValidate>
+                <TextField id="login-email" label="Email address" type="email" autoComplete="email" autoCapitalize="none" inputMode="email" placeholder="name@example.com" required value={email} onChange={(event) => setEmail(event.target.value)} />
+                <div className="member-form-actions">
+                  <Button type="submit" disabled={busy || !client} aria-busy={busy}>{busy ? "Sending code…" : "Send verification code"}</Button>
+                </div>
+              </form>
+            : <form className="member-form" onSubmit={(event) => void verifyCode(event)} noValidate>
+                <p className="field-hint">Enter the code sent to <strong>{sentTo}</strong>.</p>
+                <TextField id="login-otp" label="Six-digit email code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+                <div className="member-form-actions">
+                  <Button type="submit" disabled={busy || !client} aria-busy={busy}>{busy ? "Verifying…" : "Verify and open My Account"}</Button>
+                </div>
+                <button className="text-button" type="button" disabled={busy} onClick={() => { setSentTo(""); setOtp(""); setMessage(""); setError(""); }}>Use a different email</button>
+                <button className="text-button" type="button" disabled={busy} onClick={() => { setOtp(""); void sendCode(); }}>Send a new code</button>
+              </form>}
+        </section>
 
-      <p className="page-footnote">New to the journal? <ActionLink to="/signup" variant="secondary">Create an account</ActionLink></p>
-      <p className="auth-security-note">One-time codes are delivered and verified by Supabase Auth.</p>
-    </section>
+        <p className="member-login-note">New members can complete their profile after verifying their email. Publishing requires administrator approval.</p>
+        <p className="page-footnote">New to the Journal? <ActionLink to="/signup" variant="secondary">Create an account</ActionLink></p>
+        <p className="auth-security-note">One-time codes are delivered and verified by Supabase Auth.</p>
+      </div>
+    </main>
   );
 }
