@@ -1,10 +1,9 @@
-import { createCipheriv, createDecipheriv, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
 export type AuthChallenge = {
   id: string;
   email: string;
-  encrypted_session: string;
   attempts: number;
   created_at: string;
   expires_at: string;
@@ -63,11 +62,7 @@ export function getAdminAuthConfig() {
     || process.env.VITE_SUPABASE_ANON_KEY?.trim();
   const serverKey = process.env.SUPABASE_SECRET_KEY?.trim()
     || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  const encryptionSecret = process.env.ADMIN_OTP_ENCRYPTION_KEY?.trim();
-  if (!url || !publishableKey || !serverKey || !encryptionSecret) return null;
-
-  const encryptionKey = Buffer.from(encryptionSecret, "base64");
-  if (encryptionKey.length !== 32) return null;
+  if (!url || !publishableKey || !serverKey) return null;
   try {
     const parsedUrl = new URL(url);
     if (parsedUrl.protocol !== "https:" && parsedUrl.hostname !== "localhost") return null;
@@ -78,7 +73,6 @@ export function getAdminAuthConfig() {
   return {
     url,
     publishableKey,
-    encryptionKey,
     serviceClient: createClient<AdminAuthDatabase>(url, serverKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     }),
@@ -104,23 +98,4 @@ export function getSessionId(accessToken: string) {
   } catch {
     return null;
   }
-}
-
-export function encryptSession(session: { access_token: string; refresh_token: string }, key: Buffer) {
-  const iv = randomUUID().replace(/-/g, "").slice(0, 24);
-  const ivBytes = Buffer.from(iv, "hex");
-  const cipher = createCipheriv("aes-256-gcm", key, ivBytes);
-  const encrypted = Buffer.concat([cipher.update(JSON.stringify(session)), cipher.final()]);
-  return [ivBytes.toString("base64url"), cipher.getAuthTag().toString("base64url"), encrypted.toString("base64url")].join(".");
-}
-
-export function decryptSession(value: string, key: Buffer) {
-  const [iv, authTag, encrypted] = value.split(".");
-  if (!iv || !authTag || !encrypted) throw new Error("Invalid encrypted admin session");
-  const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64url"));
-  decipher.setAuthTag(Buffer.from(authTag, "base64url"));
-  return JSON.parse(Buffer.concat([
-    decipher.update(Buffer.from(encrypted, "base64url")),
-    decipher.final(),
-  ]).toString("utf8")) as { access_token: string; refresh_token: string };
 }

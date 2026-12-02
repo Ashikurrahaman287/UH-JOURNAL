@@ -8,12 +8,12 @@ import { isValidEmail } from "../lib/memberValidation";
 import { usePageMeta } from "../lib/usePageMeta";
 
 type AdminSession = { access_token: string; refresh_token: string };
+const authorizedAdminEmails = ["ashik@undergraduatehub.com", "jannat@undergraduatehub.com"];
 
 export function AdminLoginPage() {
   const { client } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
   const [challengeId, setChallengeId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,8 +32,8 @@ export function AdminLoginPage() {
     setError("");
     setMessage("");
     const normalizedEmail = email.trim().toLowerCase();
-    if (!isValidEmail(normalizedEmail) || !password || !client) {
-      setError("Enter the authorized administrator email and password.");
+    if (!isValidEmail(normalizedEmail) || !authorizedAdminEmails.includes(normalizedEmail) || !client) {
+      setError("Use one of the authorized administrator email addresses.");
       return;
     }
 
@@ -42,15 +42,14 @@ export function AdminLoginPage() {
       const response = await fetch("/api/admin/request-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: normalizedEmail, password }),
+        body: JSON.stringify({ email: normalizedEmail }),
       });
       const result = await response.json() as { challengeId?: string; message?: string; error?: string };
       if (!response.ok || !result.challengeId) {
-        setError(result.error || "Administrator credentials could not be verified.");
+        setError(result.error || "A verification code could not be sent.");
         return;
       }
       setEmail(normalizedEmail);
-      setPassword("");
       setChallengeId(result.challengeId);
       setMessage(result.message || "Check the authorized administrator inbox for a verification code.");
     } catch {
@@ -99,21 +98,21 @@ export function AdminLoginPage() {
     <main className="page-container page-section narrow-shell auth-shell admin-login-shell">
       <p className="eyebrow">Private access</p>
       <h1 className="page-title">Administrator sign-in</h1>
-      <p className="page-intro">Verify your administrator password, then confirm the email code sent to your authorized address.</p>
+      <p className="page-intro">Enter an authorized administrator email to receive an eight-digit sign-in code.</p>
       {!client && <StatusMessage variant="error">Administrator authentication is unavailable until the Journal is configured.</StatusMessage>}
       {message && <StatusMessage>{message}</StatusMessage>}
       {error && <StatusMessage variant="error">{error}</StatusMessage>}
       {!challengeId
         ? <form className="account-form" onSubmit={(event) => void requestCode(event)} noValidate>
-            <TextField id="admin-email" label="Authorized email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
-            <TextField id="admin-password" label="Password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
-            <Button type="submit" disabled={busy || !client}>{busy ? "Verifying password…" : "Continue to email verification"}</Button>
+            <TextField id="admin-email" label="Authorized email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
+            <p className="field-hint">Only {authorizedAdminEmails.join(" and ")} can sign in.</p>
+            <Button type="submit" disabled={busy || !client}>{busy ? "Sending code…" : "Send sign-in code"}</Button>
           </form>
         : <form className="account-form" onSubmit={(event) => void verifyCode(event)} noValidate>
             <p className="field-hint">An eight-digit code was sent to {email}.</p>
             <TextField id="admin-otp" label="Eight-digit email code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{8}" maxLength={8} required value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 8))} />
             <Button type="submit" disabled={busy || !client}>{busy ? "Verifying code…" : "Verify and open dashboard"}</Button>
-            <button className="text-button" type="button" disabled={busy} onClick={() => { setChallengeId(""); setOtp(""); setPassword(""); setMessage(""); setError(""); }}>Start over</button>
+            <button className="text-button" type="button" disabled={busy} onClick={() => { setChallengeId(""); setOtp(""); setMessage(""); setError(""); }}>Start over</button>
           </form>}
     </main>
   );

@@ -1,13 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
 import {
-  encryptSession,
   getAdminAuthConfig,
   isAuthorizedAdminEmail,
   newChallengeId,
 } from "../../server/admin-auth";
 import type { VercelRequest, VercelResponse } from "../../server/seo";
 
-type RequestBody = { email?: unknown; password?: unknown };
+type RequestBody = { email?: unknown };
 
 function respond(response: VercelResponse, status: number, body: Record<string, unknown>) {
   response.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -29,22 +28,12 @@ export default async function handler(request: VercelRequest, response: VercelRe
 
   const body = request.body as RequestBody | null;
   const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
-  const password = typeof body?.password === "string" ? body.password : "";
-  if (!email || password.length < 1 || password.length > 1024 || !isAuthorizedAdminEmail(email)) {
-    respond(response, 401, { error: "Administrator credentials could not be verified." });
+  if (!email || !isAuthorizedAdminEmail(email)) {
+    respond(response, 401, { error: "This email address is not authorized for administrator sign-in." });
     return;
   }
 
   try {
-    const authClient = createClient(config.url, config.publishableKey, {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    });
-    const { data: authData, error: authError } = await authClient.auth.signInWithPassword({ email, password });
-    if (authError || !authData.user || !authData.session || !isAuthorizedAdminEmail(authData.user.email ?? "")) {
-      respond(response, 401, { error: "Administrator credentials could not be verified." });
-      return;
-    }
-
     const recentChallenge = await config.serviceClient
       .from("admin_auth_challenges")
       .select("id,created_at")
@@ -78,7 +67,6 @@ export default async function handler(request: VercelRequest, response: VercelRe
       .insert({
         id: challengeId,
         email,
-        encrypted_session: encryptSession(authData.session, config.encryptionKey),
         expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
       });
     if (insertError) {

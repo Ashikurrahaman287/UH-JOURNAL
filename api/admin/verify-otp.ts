@@ -1,6 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
 import {
-  decryptSession,
   getAdminAuthConfig,
   getSessionId,
   isAuthorizedAdminEmail,
@@ -39,7 +38,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
   try {
     const { data, error: challengeError } = await config.serviceClient
       .from("admin_auth_challenges")
-      .select("id,email,encrypted_session,attempts,expires_at,consumed_at")
+      .select("id,email,attempts,expires_at,consumed_at")
       .eq("id", challengeId)
       .maybeSingle();
     const challenge = data as AuthChallenge | null;
@@ -60,6 +59,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
       type: "email",
     });
     if (otpError || !otpData.user
+      || !otpData.session
       || !isAuthorizedAdminEmail(otpData.user.email ?? "")
       || otpData.user.email?.toLowerCase() !== challenge.email) {
       const { error: attemptError } = await config.serviceClient.rpc(
@@ -87,7 +87,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
       return;
     }
 
-    const session = decryptSession(challenge.encrypted_session, config.encryptionKey);
+    const session = otpData.session;
     const authClient = createClient(config.url, config.publishableKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
