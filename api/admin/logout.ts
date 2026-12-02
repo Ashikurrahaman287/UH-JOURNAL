@@ -28,7 +28,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
   }
 
   try {
-    const authClient = createClient(config.url, config.anonKey, {
+    const authClient = createClient(config.url, config.publishableKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
     const { data, error: userError } = await authClient.auth.getUser(token);

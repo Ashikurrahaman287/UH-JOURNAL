@@ -22,14 +22,14 @@ The local project ID in `config.toml` is only a CLI alias. It is not a hosted pr
 4. Link only the confirmed Library project: `supabase link --project-ref <LIBRARY_PROJECT_REF>`.
 5. Review the pending migration with `supabase db push --dry-run`.
 6. After checking the target project and approving the SQL, explicitly apply the reconciled migrations with `supabase db push`.
-7. Add the existing project's URL and publishable/anonymous key to the local `.env.local` as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. Keep service-role credentials out of browser code and `VITE_` variables.
-8. In Vercel, set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_SITE_URL` for the applicable deployment environment. `VITE_SITE_URL` must be the confirmed Journal origin, such as the assigned Vercel URL or the configured custom domain, with no path suffix.
+7. Add the existing project's URL and publishable key to the local `.env.local` as `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The publishable key is intended for browser use; keep the secret key out of browser code and all `VITE_` variables.
+8. In Vercel, set `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_SITE_URL` for the applicable deployment environment. `VITE_SITE_URL` must be the confirmed Journal origin, such as `https://journal.undergraduatehub.com`, with no path suffix.
 
-No remote link, credentials, buckets, policies, or schema were configured by this task. Production integration remains blocked on access to the existing Library application and Supabase schema.
+The local `.env.local` uses the supplied project URL and publishable key, and remains ignored by Git. No remote project link, migration, bucket, policy, or schema change has been applied. Production integration remains blocked on reconciling the Journal schema with the existing Library database.
 
 ## Member and administrator access
 
-- Configure the Supabase email provider and its sign-in template to include the numeric `{{ .Token }}` value. The member `/login` flow uses email OTP (`shouldCreateUser: false`); keep the signup flow and email confirmation enabled as appropriate for the Journal.
+- Configure the Supabase email provider and its sign-in template to include the numeric `{{ .Token }}` value. Member login/signup and the administrator's second verification step use Supabase email OTP; the administrator flow first validates the password server-side and only sends a code to the two allowlisted addresses.
 - Apply every migration, including `20261202000100_verified_members_admin_auth.sql`, before enabling identity uploads or administrator access. The `identity-documents` bucket is private; only the two allowlisted administrators can create signed read URLs. Confirm the storage policies and test access with both a member and an administrator.
 - The only administrator email addresses accepted by the database and Vercel OTP endpoints are `Ashik@undergraduatehub.com` and `Jannat@undergraduatehub.com` (case-insensitive). Create/confirm each account through Supabase Auth, then assign the admin role through the trusted SQL editor:
 
@@ -41,11 +41,11 @@ WHERE lower(email) IN ('ashik@undergraduatehub.com', 'jannat@undergraduatehub.co
 ON CONFLICT (user_id, role) DO NOTHING;
 ```
 
-- In Vercel, configure `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `ADMIN_OTP_FROM`, and `ADMIN_OTP_ENCRYPTION_KEY` as server-only variables alongside the Supabase URL/key. `ADMIN_OTP_ENCRYPTION_KEY` must be a base64 encoding of 32 cryptographically random bytes. The two `/api/admin/*` handlers validate the password through Supabase Auth, then issue a time-limited, one-use email OTP; the Supabase session is encrypted at rest in a service-role-only challenge table until that OTP is verified. Never expose the service-role key, Resend key, or encryption key in `VITE_` variables or source control.
+- In Vercel, configure `SUPABASE_SECRET_KEY` and `ADMIN_OTP_ENCRYPTION_KEY` as server-only variables alongside the Supabase URL and publishable key. `ADMIN_OTP_ENCRYPTION_KEY` must be a base64 encoding of 32 cryptographically random bytes. The two `/api/admin/*` handlers validate the password through Supabase Auth, then request a Supabase email OTP; a time-limited, one-use challenge binds that OTP to the password-verified session. Never expose the secret key or encryption key in `VITE_` variables or source control. The allowlisted admin emails are OTP recipients, not outbound email sender addresses.
 - The administrator sign-in and dashboard are intentionally unlinked from public pages, and `/admin` is not a route. The route name is not a security control: database RLS, allowlisted email checks, trusted RPC authorization, and the server-side OTP flow enforce access.
-- Member verification data is private. Identity documents accept PDF/JPEG/PNG/WebP up to 10 MiB. Verify that your SMTP/Resend sender is authenticated and deliverable, and test password, OTP expiry, wrong-code attempt limits, user-level RLS, verification approval/rejection, and restriction expiry in a staging project before launch.
+- Member verification data is private. Identity documents accept PDF/JPEG/PNG/WebP up to 10 MiB. Verify the Supabase Auth email provider is authenticated and deliverable, and test password, OTP expiry, wrong-code attempt limits, user-level RLS, verification approval/rejection, and restriction expiry in a staging project before launch.
 
-The Vercel rewrites route `/robots.txt` and `/sitemap.xml` to serverless handlers. The sitemap queries only published articles, active article categories, and the approved `public_author_profiles` view using the anon key and existing RLS. It contains no drafts. The canonical URL and sitemap origin are omitted or unavailable until `VITE_SITE_URL` is configured.
+The Vercel rewrites route `/robots.txt` and `/sitemap.xml` to serverless handlers. The sitemap queries only published articles, active article categories, and the approved `public_author_profiles` view using the publishable key and existing RLS. It contains no drafts. The canonical URL and sitemap origin are omitted or unavailable until `VITE_SITE_URL` is configured.
 
 The public search RPC is `search_published_articles`. It uses a generated full-text vector for titles and excerpts, is `SECURITY INVOKER`, explicitly filters `status = 'published'`, relies on the existing article RLS policy, and bounds each result page. The additional Storage policy grants reads only when an object is the cover of a published article.
 

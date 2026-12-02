@@ -603,7 +603,6 @@ CREATE POLICY identity_documents_delete_unverified_owner
 CREATE TABLE public.admin_auth_challenges (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email text NOT NULL,
-  otp_hmac text NOT NULL,
   encrypted_session text NOT NULL,
   attempts smallint NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5),
   created_at timestamptz NOT NULL DEFAULT now(),

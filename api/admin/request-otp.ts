@@ -1,12 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 import {
-  createOtp,
   encryptSession,
   getAdminAuthConfig,
-  hashOtp,
   isAuthorizedAdminEmail,
   newChallengeId,
-  sendAdminOtp,
 } from "../../server/admin-auth";
 import type { VercelRequest, VercelResponse } from "../../server/seo";
 
@@ -39,7 +36,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
   }
 
   try {
-    const authClient = createClient(config.url, config.anonKey, {
+    const authClient = createClient(config.url, config.publishableKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
     const { data: authData, error: authError } = await authClient.auth.signInWithPassword({ email, password });
@@ -75,14 +72,12 @@ export default async function handler(request: VercelRequest, response: VercelRe
       return;
     }
 
-    const otp = createOtp();
     const challengeId = newChallengeId();
     const { error: insertError } = await config.serviceClient
       .from("admin_auth_challenges")
       .insert({
         id: challengeId,
         email,
-        otp_hmac: hashOtp(otp, config.encryptionKey),
         encrypted_session: encryptSession(authData.session, config.encryptionKey),
         expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
       });
@@ -91,9 +86,14 @@ export default async function handler(request: VercelRequest, response: VercelRe
       return;
     }
 
-    try {
-      await sendAdminOtp(config.resendKey, config.sender, email, otp);
-    } catch {
+    const otpClient = createClient(config.url, config.publishableKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+    const { error: otpError } = await otpClient.auth.signInWithOtp({
+      email,
+      options: { shouldCreateUser: false },
+    });
+    if (otpError) {
       await config.serviceClient.from("admin_auth_challenges").delete().eq("id", challengeId);
       respond(response, 502, { error: "The verification email could not be sent. Please try again later." });
       return;

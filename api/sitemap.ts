@@ -27,7 +27,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
 
   const siteOrigin = getSiteOrigin();
   const supabaseUrl = process.env.VITE_SUPABASE_URL;
-  const supabaseKey = process.env.VITE_SUPABASE_ANON_KEY;
+  const supabaseKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY;
   if (!siteOrigin || !supabaseUrl || !supabaseKey) {
     response.status(503).send("Set VITE_SITE_URL and the Journal Supabase URL/key to generate the sitemap.");
     return;

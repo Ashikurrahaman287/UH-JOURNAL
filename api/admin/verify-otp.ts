@@ -4,7 +4,6 @@ import {
   getAdminAuthConfig,
   getSessionId,
   isAuthorizedAdminEmail,
-  isValidOtp,
   type AuthChallenge,
 } from "../../server/admin-auth";
 import type { VercelRequest, VercelResponse } from "../../server/seo";
@@ -40,7 +39,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
   try {
     const { data, error: challengeError } = await config.serviceClient
       .from("admin_auth_challenges")
-      .select("id,email,otp_hmac,encrypted_session,attempts,expires_at,consumed_at")
+      .select("id,email,encrypted_session,attempts,expires_at,consumed_at")
       .eq("id", challengeId)
       .maybeSingle();
     const challenge = data as AuthChallenge | null;
@@ -52,22 +51,51 @@ export default async function handler(request: VercelRequest, response: VercelRe
       return;
     }
 
-    const otpValid = isValidOtp(otp, challenge.otp_hmac, config.encryptionKey);
+    const otpClient = createClient(config.url, config.publishableKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+    const { data: otpData, error: otpError } = await otpClient.auth.verifyOtp({
+      email: challenge.email,
+      token: otp,
+      type: "email",
+    });
+    if (otpError || !otpData.user
+      || !isAuthorizedAdminEmail(otpData.user.email ?? "")
+      || otpData.user.email?.toLowerCase() !== challenge.email) {
+      const { error: attemptError } = await config.serviceClient.rpc(
+        "admin_update_auth_challenge",
+        { _challenge_id: challenge.id, _otp_valid: false },
+      );
+      if (attemptError) {
+        respond(response, 503, { error: "Administrator verification is temporarily unavailable." });
+        return;
+      }
+      respond(response, 401, { error: "The verification code is invalid or expired. Request a new code." });
+      return;
+    }
+
     const { data: accepted, error: attemptError } = await config.serviceClient.rpc(
       "admin_update_auth_challenge",
-      { _challenge_id: challenge.id, _otp_valid: otpValid },
+      { _challenge_id: challenge.id, _otp_valid: true },
     );
-    if (attemptError || accepted !== true) {
+    if (attemptError) {
+      respond(response, 503, { error: "Administrator verification is temporarily unavailable." });
+      return;
+    }
+    if (accepted !== true) {
       respond(response, 401, { error: "The verification code is invalid or expired. Request a new code." });
       return;
     }
 
     const session = decryptSession(challenge.encrypted_session, config.encryptionKey);
-    const authClient = createClient(config.url, config.anonKey, {
+    const authClient = createClient(config.url, config.publishableKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
     const { data: verifiedUser, error: userError } = await authClient.auth.getUser(session.access_token);
-    if (userError || !verifiedUser.user || !isAuthorizedAdminEmail(verifiedUser.user.email ?? "")) {
+    if (userError || !verifiedUser.user
+      || verifiedUser.user.id !== otpData.user.id
+      || !isAuthorizedAdminEmail(verifiedUser.user.email ?? "")
+      || verifiedUser.user.email?.toLowerCase() !== challenge.email) {
       respond(response, 401, { error: "Administrator access is no longer authorized." });
       return;
     }
@@ -86,7 +114,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
       return;
     }
 
-    const sessionClient = createClient(config.url, config.anonKey, {
+    const sessionClient = createClient(config.url, config.publishableKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
     const { error: sessionError } = await sessionClient.auth.setSession(session);

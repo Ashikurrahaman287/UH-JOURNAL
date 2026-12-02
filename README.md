@@ -14,8 +14,8 @@ A free, community-driven digital magazine for stories, articles, opinions, exper
 Prerequisites: Node.js 20.19+ or 22.12+ and npm.
 
 1. Install dependencies with `npm install`.
-2. Copy `.env.example` to `.env.local` and configure the existing Undergraduate Hub Library Supabase URL and publishable/anonymous key. Configure server-only admin OTP secrets in the hosting provider, never in browser-exposed `VITE_` variables. The app can run without Supabase configuration.
-3. Set `VITE_SITE_URL` to the Journal's confirmed public origin when one is configured; leave it blank locally to omit canonical URLs.
+2. Copy `.env.example` to `.env.local` and configure `VITE_SUPABASE_URL` plus `VITE_SUPABASE_PUBLISHABLE_KEY` for the existing Undergraduate Hub Library project. The publishable key is intended for browser use; keep `SUPABASE_SECRET_KEY` server-only.
+3. Set `VITE_SITE_URL` to the confirmed Journal origin when known; it may be left blank in isolated local development to omit canonical URLs.
 4. Start Vite with `npm run dev`.
 
 Useful checks:
@@ -26,7 +26,7 @@ Useful checks:
 
 The article editor uses Tiptap and stores structured JSON in the existing `articles.content` column. Save a draft before uploading a cover or inline image; the editor writes to the private `article-images` bucket and registers inline images with `article_media`. The design tokens in `src/styles.css` use the official Undergraduate Hub navy, royal blue, and white palette.
 
-Do not put a Supabase service-role key in any `VITE_` variable. Values with the `VITE_` prefix are included in browser code. The current initial Journal schema migration assumes a fresh database and has not been reconciled with the Library schema; review and adapt it against the existing project before applying any migrations.
+Do not put `SUPABASE_SECRET_KEY` or a service-role key in any `VITE_` variable. Values with the `VITE_` prefix are included in browser code. The current initial Journal schema migration assumes a fresh database and has not been reconciled with the Library schema; review and adapt it against the existing project before applying any migrations.
 
 ## Routes
 
@@ -46,4 +46,4 @@ Do not put a Supabase service-role key in any `VITE_` variable. Values with the 
 
 The public reading pages, member article editor, article reporting, identity verification, and administrator moderation dashboard use Supabase when configured. Member writing is server-side gated on administrator verification. Some legal/contact text is explicitly marked incomplete and must be reviewed before public launch. See [Supabase database setup](supabase/README.md) for required migrations, OTP email configuration, private server environment, and Auth provider settings.
 
-The Vercel `/robots.txt` and `/sitemap.xml` handlers use the public Supabase key and published/public RLS queries. Set `VITE_SITE_URL` in Vercel's runtime environment as well as its build environment. Article metadata is updated in the browser; social crawlers that do not execute JavaScript may need a prerendering layer before launch.
+The Vercel `/robots.txt` and `/sitemap.xml` handlers use the Supabase publishable key and published/public RLS queries. Set `VITE_SITE_URL` in Vercel's runtime environment as well as its build environment. Article metadata is updated in the browser; social crawlers that do not execute JavaScript may need a prerendering layer before launch.

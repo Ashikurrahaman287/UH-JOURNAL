@@ -1,10 +1,9 @@
-import { createCipheriv, createDecipheriv, createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
 export type AuthChallenge = {
   id: string;
   email: string;
-  otp_hmac: string;
   encrypted_session: string;
   attempts: number;
   created_at: string;
@@ -58,12 +57,12 @@ export const authorizedAdminEmails = new Set([
 
 export function getAdminAuthConfig() {
   const url = process.env.VITE_SUPABASE_URL?.trim();
-  const anonKey = process.env.VITE_SUPABASE_ANON_KEY?.trim();
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  const resendKey = process.env.RESEND_API_KEY?.trim();
-  const sender = process.env.ADMIN_OTP_FROM?.trim();
+  const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
+    || process.env.VITE_SUPABASE_ANON_KEY?.trim();
+  const serverKey = process.env.SUPABASE_SECRET_KEY?.trim()
+    || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   const encryptionSecret = process.env.ADMIN_OTP_ENCRYPTION_KEY?.trim();
-  if (!url || !anonKey || !serviceKey || !resendKey || !sender || !encryptionSecret) return null;
+  if (!url || !publishableKey || !serverKey || !encryptionSecret) return null;
 
   const encryptionKey = Buffer.from(encryptionSecret, "base64");
   if (encryptionKey.length !== 32) return null;
@@ -76,12 +75,9 @@ export function getAdminAuthConfig() {
 
   return {
     url,
-    anonKey,
-    serviceKey,
-    resendKey,
-    sender,
+    publishableKey,
     encryptionKey,
-    serviceClient: createClient<AdminAuthDatabase>(url, serviceKey, {
+    serviceClient: createClient<AdminAuthDatabase>(url, serverKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     }),
   };
@@ -89,20 +85,6 @@ export function getAdminAuthConfig() {
 
 export function isAuthorizedAdminEmail(email: string) {
   return authorizedAdminEmails.has(email.trim().toLowerCase());
-}
-
-export function hashOtp(otp: string, key: Buffer) {
-  return createHmac("sha256", key).update(otp).digest("hex");
-}
-
-export function isValidOtp(otp: string, expectedHash: string, key: Buffer) {
-  const actual = Buffer.from(hashOtp(otp, key), "hex");
-  const expected = Buffer.from(expectedHash, "hex");
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
-}
-
-export function createOtp() {
-  return randomInt(0, 1_000_000).toString().padStart(6, "0");
 }
 
 export function newChallengeId() {
@@ -139,26 +121,4 @@ export function decryptSession(value: string, key: Buffer) {
     decipher.update(Buffer.from(encrypted, "base64url")),
     decipher.final(),
   ]).toString("utf8")) as { access_token: string; refresh_token: string };
-}
-
-export async function sendAdminOtp(
-  resendKey: string,
-  sender: string,
-  email: string,
-  otp: string,
-) {
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${resendKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from: sender,
-      to: [email],
-      subject: "Undergraduate Hub Journal administrator verification",
-      text: `Your administrator verification code is ${otp}. It expires in 10 minutes. If you did not request this code, you can ignore this message.`,
-    }),
-  });
-  if (!response.ok) throw new Error("The administrator verification email could not be sent.");
 }
