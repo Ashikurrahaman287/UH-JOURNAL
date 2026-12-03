@@ -7,7 +7,11 @@ import { useAuth } from "../lib/AuthContext";
 import { isValidEmail } from "../lib/memberValidation";
 import { usePageMeta } from "../lib/usePageMeta";
 
-const authorizedAdminEmails = ["ashik@undergraduatehub.com", "jannat@undergraduatehub.com"];
+const authorizedAdminEmails = [
+  "ashik@undergraduatehub.com",
+  "jannat@undergraduatehub.com",
+  "nishuthetomlover@gmail.com",
+];
 
 export function AdminLoginPage() {
   const { client, refreshAdminStatus } = useAuth();
@@ -37,6 +41,24 @@ export function AdminLoginPage() {
 
     setBusy(true);
     try {
+      const prepareResponse = await fetch("/api/admin/prepare-account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: normalizedEmail }),
+      });
+      const prepareBody = await prepareResponse.text();
+      let prepared: { ready?: boolean; error?: string };
+      try {
+        prepared = JSON.parse(prepareBody) as typeof prepared;
+      } catch {
+        setError(`The administrator sign-in service returned an unexpected response (HTTP ${prepareResponse.status}).`);
+        return;
+      }
+      if (!prepareResponse.ok || prepared.ready !== true) {
+        setError(prepared.error || `The administrator account could not be prepared (HTTP ${prepareResponse.status}).`);
+        return;
+      }
+
       const { error: requestError } = await client.auth.signInWithOtp({
         email: normalizedEmail,
         options: { shouldCreateUser: false },

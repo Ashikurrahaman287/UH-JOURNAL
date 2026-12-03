@@ -30,16 +30,8 @@ The local `.env.local` uses the supplied project URL and publishable key, and re
 ## Member and administrator access
 
 - Configure the Supabase email provider and its sign-in template to include the numeric `{{ .Token }}` value. Member login/signup and administrator sign-in use Supabase Auth email OTP. After an administrator verifies the OTP, the server checks the allowlisted email and admin role before activating the session.
-- Apply every migration, including `20261202000100_verified_members_admin_auth.sql` and `20261202000200_admin_email_otp_only.sql`, before enabling identity uploads or administrator access. The `identity-documents` bucket is private; only the two allowlisted administrators can create signed read URLs. Confirm the storage policies and test access with both a member and an administrator.
-- Only `Ashik@undergraduatehub.com` and `Jannat@undergraduatehub.com` (case-insensitive) can access the administration panel. Create/confirm each account through Supabase Auth, then assign the admin role through the trusted SQL editor:
-
-```sql
-INSERT INTO app_private.user_roles (user_id, role)
-SELECT id, 'admin'
-FROM auth.users
-WHERE lower(email) IN ('ashik@undergraduatehub.com', 'jannat@undergraduatehub.com')
-ON CONFLICT (user_id, role) DO NOTHING;
-```
+- Apply every migration, including `20261202000100_verified_members_admin_auth.sql`, `20261202000200_admin_email_otp_only.sql`, and `20261203000100_allow_third_admin_email.sql`, before enabling identity uploads or administrator access. The `identity-documents` bucket is private; only the three allowlisted administrators can create signed read URLs. Confirm the storage policies and test access with both a member and an administrator.
+- Only `Ashik@undergraduatehub.com`, `Jannat@undergraduatehub.com`, and `nishuthetomlover@gmail.com` (case-insensitive) can access the administration panel. The server provisions a missing account only for these addresses, sends the OTP through Supabase Auth, and grants the admin role only after the email OTP is verified.
 
 - In Vercel, configure `SUPABASE_SECRET_KEY` as a server-only variable alongside the Supabase URL and publishable key. The browser uses Supabase Auth directly to send and verify the OTP; `/api/admin/activate-session` validates the verified session and allowlisted admin role before granting dashboard access. Never expose the secret key in `VITE_` variables or source control.
 - The administrator sign-in and dashboard are intentionally unlinked from public pages, and `/admin` is not a route. The route name is not a security control: database RLS, allowlisted email checks, trusted RPC authorization, and the server-side OTP flow enforce access.

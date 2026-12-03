@@ -32,6 +32,7 @@ type AdminAuthDatabase = {
 export const authorizedAdminEmails = new Set([
   "ashik@undergraduatehub.com",
   "jannat@undergraduatehub.com",
+  "nishuthetomlover@gmail.com",
 ]);
 
 export function getAdminAuthConfig() {
