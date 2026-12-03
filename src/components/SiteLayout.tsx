@@ -100,13 +100,30 @@ export function SiteLayout() {
               <Link to="/terms">Terms</Link>
             </nav>
           </div>
-          <div className="footer-column footer-note">
-            <span className="footer-heading">Undergraduate Hub Journal</span>
-            <p>A free journal shaped by the voices of its community.</p>
+          <div className="footer-column">
+            <span className="footer-heading">Connect</span>
+            <nav className="footer-links" aria-label="Connect with Undergraduate Hub">
+              <a href="https://www.facebook.com/undergraduate.hub" target="_blank" rel="noopener noreferrer">
+                Facebook <span aria-hidden="true">↗</span>
+              </a>
+              <a href="https://instagram.com/undergraduatehub_Com" target="_blank" rel="noopener noreferrer">
+                Instagram <span aria-hidden="true">↗</span>
+              </a>
+              <a href="https://uh-magazine.spudblocks.com/" target="_blank" rel="noopener noreferrer">
+                Undergraduate Journal <span aria-hidden="true">↗</span>
+              </a>
+            </nav>
+          </div>
+          <div className="footer-column footer-location">
+            <span className="footer-heading">Location</span>
+            <p>East West University, Block A, Road 01, Aftabnagar, Dhaka, Bangladesh</p>
+            <a href="https://maps.google.com/?q=East%20West%20University%2C%20Block%20A%2C%20Road%2001%2C%20Aftabnagar%2C%20Dhaka%2C%20Bangladesh" target="_blank" rel="noopener noreferrer">
+              Map directions <span aria-hidden="true">↗</span>
+            </a>
           </div>
         </div>
         <div className="footer-bottom">
-          <span>© {new Date().getFullYear()} Undergraduate Hub Journal</span>
+          <span>| © 2026 UNDERGRADUATE HUB | TECHNOLOGY PARTNER - SAGA LAB &amp; SPUDBLOCKS | BACKED BY - AGT VENTURE |</span>
         </div>
       </footer>
     </div>
