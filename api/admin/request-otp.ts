@@ -3,8 +3,8 @@ import {
   getAdminAuthConfig,
   isAuthorizedAdminEmail,
   newChallengeId,
-} from "../../server/admin-auth";
-import type { VercelRequest, VercelResponse } from "../../server/seo";
+} from "../../server/admin-auth.js";
+import type { VercelRequest, VercelResponse } from "../../server/seo.js";
 
 type RequestBody = { email?: unknown };
 

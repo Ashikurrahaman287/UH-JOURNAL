@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
-import { getAdminAuthConfig, getSessionId, isAuthorizedAdminEmail } from "../../server/admin-auth";
-import type { VercelRequest, VercelResponse } from "../../server/seo";
+import { getAdminAuthConfig, getSessionId, isAuthorizedAdminEmail } from "../../server/admin-auth.js";
+import type { VercelRequest, VercelResponse } from "../../server/seo.js";
 
 function respond(response: VercelResponse, status: number, body: Record<string, unknown>) {
   response.setHeader("Content-Type", "application/json; charset=utf-8");

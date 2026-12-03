@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from "../server/seo";
+import type { VercelRequest, VercelResponse } from "../server/seo.js";
 
 export default function handler(_request: VercelRequest, response: VercelResponse) {
   response.setHeader("Content-Type", "text/html; charset=utf-8");

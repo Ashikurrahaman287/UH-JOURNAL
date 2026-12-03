@@ -44,7 +44,14 @@ export function AdminLoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: normalizedEmail }),
       });
-      const result = await response.json() as { challengeId?: string; message?: string; error?: string };
+      const responseBody = await response.text();
+      let result: { challengeId?: string; message?: string; error?: string };
+      try {
+        result = JSON.parse(responseBody) as typeof result;
+      } catch {
+        setError(`The sign-in service returned an unexpected response (HTTP ${response.status}). Please try again later.`);
+        return;
+      }
       if (!response.ok || !result.challengeId) {
         setError(result.error || "A verification code could not be sent.");
         return;
@@ -75,7 +82,14 @@ export function AdminLoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ challengeId, otp }),
       });
-      const result = await response.json() as { session?: AdminSession; error?: string };
+      const responseBody = await response.text();
+      let result: { session?: AdminSession; error?: string };
+      try {
+        result = JSON.parse(responseBody) as typeof result;
+      } catch {
+        setError(`The verification service returned an unexpected response (HTTP ${response.status}). Please try again later.`);
+        return;
+      }
       if (!response.ok || !result.session) {
         setError(result.error || "The verification code could not be accepted.");
         return;
@@ -105,7 +119,6 @@ export function AdminLoginPage() {
       {!challengeId
         ? <form className="account-form" onSubmit={(event) => void requestCode(event)} noValidate>
             <TextField id="admin-email" label="Authorized email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
-            <p className="field-hint">Only {authorizedAdminEmails.join(" and ")} can sign in.</p>
             <Button type="submit" disabled={busy || !client}>{busy ? "Sending code…" : "Send sign-in code"}</Button>
           </form>
         : <form className="account-form" onSubmit={(event) => void verifyCode(event)} noValidate>

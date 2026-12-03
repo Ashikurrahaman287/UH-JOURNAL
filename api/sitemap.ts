@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { getSiteOrigin, methodNotAllowed, type VercelRequest, type VercelResponse } from "../server/seo";
+import { getSiteOrigin, methodNotAllowed, type VercelRequest, type VercelResponse } from "../server/seo.js";
 
 const pageSize = 1000;
 const maximumUrls = 50000;

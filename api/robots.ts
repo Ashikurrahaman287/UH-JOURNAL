@@ -1,4 +1,4 @@
-import { getSiteOrigin, methodNotAllowed, type VercelRequest, type VercelResponse } from "../server/seo";
+import { getSiteOrigin, methodNotAllowed, type VercelRequest, type VercelResponse } from "../server/seo.js";
 
 export default function handler(request: VercelRequest, response: VercelResponse) {
   if (request.method && request.method !== "GET" && request.method !== "HEAD") {
