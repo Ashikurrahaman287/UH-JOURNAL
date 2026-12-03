@@ -42,7 +42,9 @@ export function AdminLoginPage() {
         options: { shouldCreateUser: false },
       });
       if (requestError) {
-        setError("A sign-in code could not be sent. Check the email address and try again.");
+        const status = requestError.status ? ` (HTTP ${requestError.status})` : "";
+        const details = requestError.message.trim();
+        setError(`Supabase Auth could not send the sign-in code${status}${details ? `: ${details}` : "."}`);
         return;
       }
       setEmail(normalizedEmail);
@@ -81,7 +83,13 @@ export function AdminLoginPage() {
         token: otp.trim(),
         type: "email",
       });
-      if (verifyError || !data.user || !data.session) {
+      if (verifyError) {
+        const status = verifyError.status ? ` (HTTP ${verifyError.status})` : "";
+        const details = verifyError.message.trim();
+        setError(`Supabase Auth could not verify the code${status}${details ? `: ${details}` : "."}`);
+        return;
+      }
+      if (!data.user || !data.session) {
         setError("That code is invalid or expired. Request a fresh code and try again.");
         return;
       }
