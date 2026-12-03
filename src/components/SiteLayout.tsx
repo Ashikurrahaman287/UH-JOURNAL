@@ -109,8 +109,11 @@ export function SiteLayout() {
               <a href="https://instagram.com/undergraduatehub_Com" target="_blank" rel="noopener noreferrer">
                 Instagram <span aria-hidden="true">↗</span>
               </a>
-              <a href="https://uh-magazine.spudblocks.com/" target="_blank" rel="noopener noreferrer">
-                Undergraduate Journal <span aria-hidden="true">↗</span>
+              <a href="https://library.undergraduatehub.com/" target="_blank" rel="noopener noreferrer">
+                Undergraduate HUB Library <span aria-hidden="true">↗</span>
+              </a>
+               <a href="https://www.linkedin.com/company/undergraduate-hub" target="_blank" rel="noopener noreferrer">
+               Linkedln<span aria-hidden="true">↗</span>
               </a>
             </nav>
           </div>
