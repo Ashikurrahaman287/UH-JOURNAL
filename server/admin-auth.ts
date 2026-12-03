@@ -33,6 +33,7 @@ export const authorizedAdminEmails = new Set([
   "ashik@undergraduatehub.com",
   "jannat@undergraduatehub.com",
   "nishuthetomlover@gmail.com",
+  "undergraduate.hub.2026@gmail.com",
 ]);
 
 export function getAdminAuthConfig() {
