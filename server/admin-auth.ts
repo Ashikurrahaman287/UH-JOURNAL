@@ -1,14 +1,4 @@
-import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-
-export type AuthChallenge = {
-  id: string;
-  email: string;
-  attempts: number;
-  created_at: string;
-  expires_at: string;
-  consumed_at: string | null;
-};
 
 type AdminAuthSession = {
   session_id: string;
@@ -20,12 +10,6 @@ type AdminAuthSession = {
 type AdminAuthDatabase = {
   public: {
     Tables: {
-      admin_auth_challenges: {
-        Row: AuthChallenge;
-        Insert: Omit<AuthChallenge, "id" | "attempts" | "consumed_at" | "created_at"> & Partial<Pick<AuthChallenge, "id" | "attempts" | "consumed_at" | "created_at">>;
-        Update: Partial<AuthChallenge>;
-        Relationships: [];
-      };
       admin_auth_sessions: {
         Row: AdminAuthSession;
         Insert: AdminAuthSession;
@@ -37,10 +21,6 @@ type AdminAuthDatabase = {
     Functions: {
       activate_admin_session: {
         Args: { _session_id: string; _user_id: string };
-        Returns: boolean;
-      };
-      admin_update_auth_challenge: {
-        Args: { _challenge_id: string; _otp_valid: boolean };
         Returns: boolean;
       };
     };
@@ -81,10 +61,6 @@ export function getAdminAuthConfig() {
 
 export function isAuthorizedAdminEmail(email: string) {
   return authorizedAdminEmails.has(email.trim().toLowerCase());
-}
-
-export function newChallengeId() {
-  return randomUUID();
 }
 
 export function getSessionId(accessToken: string) {

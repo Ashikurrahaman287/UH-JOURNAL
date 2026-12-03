@@ -7,15 +7,14 @@ import { useAuth } from "../lib/AuthContext";
 import { isValidEmail } from "../lib/memberValidation";
 import { usePageMeta } from "../lib/usePageMeta";
 
-type AdminSession = { access_token: string; refresh_token: string };
 const authorizedAdminEmails = ["ashik@undergraduatehub.com", "jannat@undergraduatehub.com"];
 
 export function AdminLoginPage() {
-  const { client } = useAuth();
+  const { client, refreshAdminStatus } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
-  const [challengeId, setChallengeId] = useState("");
+  const [sentTo, setSentTo] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -27,8 +26,7 @@ export function AdminLoginPage() {
     noIndex: true,
   });
 
-  async function requestCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function requestCode() {
     setError("");
     setMessage("");
     const normalizedEmail = email.trim().toLowerCase();
@@ -39,30 +37,31 @@ export function AdminLoginPage() {
 
     setBusy(true);
     try {
-      const response = await fetch("/api/admin/request-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: normalizedEmail }),
+      const { error: requestError } = await client.auth.signInWithOtp({
+        email: normalizedEmail,
+        options: { shouldCreateUser: false },
       });
-      const responseBody = await response.text();
-      let result: { challengeId?: string; message?: string; error?: string };
-      try {
-        result = JSON.parse(responseBody) as typeof result;
-      } catch {
-        setError(`The sign-in service returned an unexpected response (HTTP ${response.status}). Please try again later.`);
-        return;
-      }
-      if (!response.ok || !result.challengeId) {
-        setError(result.error || "A verification code could not be sent.");
+      if (requestError) {
+        setError("A sign-in code could not be sent. Check the email address and try again.");
         return;
       }
       setEmail(normalizedEmail);
-      setChallengeId(result.challengeId);
-      setMessage(result.message || "Check the authorized administrator inbox for a verification code.");
+      setSentTo(normalizedEmail);
+      setMessage("A one-time code has been sent to your administrator email.");
     } catch {
-      setError("Administrator sign-in is temporarily unavailable. Please try again.");
+      setError("A network error interrupted the sign-in request. Please try again.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function clearRejectedSession(): Promise<string | null> {
+    if (!client) return null;
+    try {
+      const { error: signOutError } = await client.auth.signOut();
+      return signOutError ? "The temporary sign-in session could not be cleared." : null;
+    } catch {
+      return "A network error prevented clearing the temporary sign-in session.";
     }
   }
 
@@ -70,39 +69,65 @@ export function AdminLoginPage() {
     event.preventDefault();
     setError("");
     setMessage("");
-    if (!client || !challengeId || !/^\d{8}$/.test(otp)) {
+    if (!client || !sentTo || !/^\d{8}$/.test(otp)) {
       setError("Enter the eight-digit verification code.");
       return;
     }
 
     setBusy(true);
     try {
-      const response = await fetch("/api/admin/verify-otp", {
+      const { data, error: verifyError } = await client.auth.verifyOtp({
+        email: sentTo,
+        token: otp.trim(),
+        type: "email",
+      });
+      if (verifyError || !data.user || !data.session) {
+        setError("That code is invalid or expired. Request a fresh code and try again.");
+        return;
+      }
+      if (!authorizedAdminEmails.includes((data.user.email ?? "").toLowerCase())) {
+        const cleanupError = await clearRejectedSession();
+        setError(cleanupError
+          ? `This email address is not authorized for administrator access. ${cleanupError}`
+          : "This email address is not authorized for administrator access.");
+        return;
+      }
+
+      const response = await fetch("/api/admin/activate-session", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ challengeId, otp }),
+        headers: { Authorization: `Bearer ${data.session.access_token}` },
       });
       const responseBody = await response.text();
-      let result: { session?: AdminSession; error?: string };
+      let result: { activated?: boolean; error?: string };
       try {
         result = JSON.parse(responseBody) as typeof result;
       } catch {
-        setError(`The verification service returned an unexpected response (HTTP ${response.status}). Please try again later.`);
+        const cleanupError = await clearRejectedSession();
+        setError(`Administrator access could not be activated (HTTP ${response.status}). Please try again later.${cleanupError ? ` ${cleanupError}` : ""}`);
         return;
       }
-      if (!response.ok || !result.session) {
-        setError(result.error || "The verification code could not be accepted.");
+      if (!response.ok || result.activated !== true) {
+        const cleanupError = await clearRejectedSession();
+        const errorMessage = result.error || "This account is not authorized for administrator access.";
+        setError(cleanupError ? `${errorMessage} ${cleanupError}` : errorMessage);
         return;
       }
-      const { error: sessionError } = await client.auth.setSession(result.session);
-      if (sessionError) {
-        setError("The administrator session could not be started. Please sign in again.");
-        setChallengeId("");
+
+      const adminVerified = await refreshAdminStatus();
+      if (!adminVerified) {
+        const cleanupError = await clearRejectedSession();
+        setError(cleanupError
+          ? `The administrator session could not be started. Please sign in again. ${cleanupError}`
+          : "The administrator session could not be started. Please sign in again.");
+        setSentTo("");
         return;
       }
       navigate("/ashik-loves-jannat/dashboard", { replace: true });
     } catch {
-      setError("Administrator verification is temporarily unavailable. Please try again.");
+      const cleanupError = await clearRejectedSession();
+      setError(cleanupError
+        ? `A network error interrupted administrator verification. Please try again. ${cleanupError}`
+        : "A network error interrupted administrator verification. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -116,16 +141,17 @@ export function AdminLoginPage() {
       {!client && <StatusMessage variant="error">Administrator authentication is unavailable until the Journal is configured.</StatusMessage>}
       {message && <StatusMessage>{message}</StatusMessage>}
       {error && <StatusMessage variant="error">{error}</StatusMessage>}
-      {!challengeId
-        ? <form className="account-form" onSubmit={(event) => void requestCode(event)} noValidate>
+      {!sentTo
+        ? <form className="account-form" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void requestCode(); }} noValidate>
             <TextField id="admin-email" label="Authorized email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
             <Button type="submit" disabled={busy || !client}>{busy ? "Sending code…" : "Send sign-in code"}</Button>
           </form>
         : <form className="account-form" onSubmit={(event) => void verifyCode(event)} noValidate>
-            <p className="field-hint">An eight-digit code was sent to {email}.</p>
+            <p className="field-hint">An eight-digit code was sent to {sentTo}.</p>
             <TextField id="admin-otp" label="Eight-digit email code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{8}" maxLength={8} required value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 8))} />
             <Button type="submit" disabled={busy || !client}>{busy ? "Verifying code…" : "Verify and open dashboard"}</Button>
-            <button className="text-button" type="button" disabled={busy} onClick={() => { setChallengeId(""); setOtp(""); setMessage(""); setError(""); }}>Start over</button>
+            <button className="text-button" type="button" disabled={busy} onClick={() => { setSentTo(""); setOtp(""); setMessage(""); setError(""); }}>Use a different email</button>
+            <button className="text-button" type="button" disabled={busy} onClick={() => { setOtp(""); void requestCode(); }}>Send a new code</button>
           </form>}
     </main>
   );

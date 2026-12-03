@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -17,6 +18,7 @@ type AuthContextValue = {
   memberAccess: MemberAccess | null;
   authError: string | null;
   signOut: () => Promise<string | null>;
+  refreshAdminStatus: () => Promise<boolean>;
 };
 
 export type MemberAccess = {
@@ -36,6 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [memberAccess, setMemberAccess] = useState<MemberAccess | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const permissionCheckId = useRef(0);
 
   useEffect(() => {
     if (!client) return;
@@ -43,9 +46,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let mounted = true;
     let authEventHandled = false;
     const refreshAccess = async (nextSession: Session | null) => {
+      const requestId = ++permissionCheckId.current;
       if (!nextSession?.user) {
         if (mounted) {
-          setIsAdmin(false);
+          if (requestId === permissionCheckId.current) setIsAdmin(false);
           setMemberAccess(null);
         }
         return;
@@ -56,10 +60,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           client.rpc("member_access_status"),
         ]);
         if (!mounted) return;
-        setIsAdmin(!roleResult.error && roleResult.data === true);
+        if (requestId === permissionCheckId.current) {
+          setIsAdmin(!roleResult.error && roleResult.data === true);
+        }
         const accessRows = accessResult.data as MemberAccess[] | null;
         setMemberAccess(!accessResult.error && accessRows?.length ? accessRows[0] : null);
-        if (roleResult.error || accessResult.error) setAuthError("Account permissions could not be verified. Please refresh and try again.");
+        if ((roleResult.error || accessResult.error) && requestId === permissionCheckId.current) {
+          setAuthError("Account permissions could not be verified. Please refresh and try again.");
+        }
       } catch {
         if (mounted) {
           setIsAdmin(false);
@@ -124,6 +132,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [client]);
 
+  async function refreshAdminStatus() {
+    if (!client) return false;
+    const requestId = ++permissionCheckId.current;
+    try {
+      const { data, error } = await client.rpc("is_journal_admin");
+      if (requestId !== permissionCheckId.current) return false;
+      if (error) {
+        setIsAdmin(false);
+        setAuthError("Administrator permissions could not be verified. Please try again.");
+        return false;
+      }
+      const isAdmin = data === true;
+      setIsAdmin(isAdmin);
+      setAuthError(null);
+      return isAdmin;
+    } catch {
+      if (requestId === permissionCheckId.current) {
+        setIsAdmin(false);
+        setAuthError("A network error prevented administrator permission verification.");
+      }
+      return false;
+    }
+  }
+
   async function signOut() {
     if (!client) return "Authentication is not configured yet.";
     try {
@@ -141,7 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ client, session, user, loading, isAdmin, memberAccess, authError, signOut }}>
+    <AuthContext.Provider value={{ client, session, user, loading, isAdmin, memberAccess, authError, signOut, refreshAdminStatus }}>
       {children}
     </AuthContext.Provider>
   );
