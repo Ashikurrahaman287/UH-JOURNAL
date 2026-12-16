@@ -53,10 +53,10 @@ The Vercel `/robots.txt` and `/sitemap.xml` handlers use the Supabase publishabl
 
 Partners and other public websites can read published Journal articles from `GET /api/partners/articles`. No API key or account is required, and the endpoint does not expose write operations. It returns only published articles and public author details.
 
-List articles with optional pagination (default `limit=12`, maximum `limit=24`, `offset` from 0 to 100000):
+List articles with optional pagination (default and maximum `limit=6`, `offset` from 0 to 100000):
 
 ```text
-GET https://journal.undergraduatehub.com/api/partners/articles?limit=12&offset=0
+GET https://journal.undergraduatehub.com/api/partners/articles?limit=6&offset=0
 ```
 
 Fetch one full article, including its rich-text `content`, author, cover image, and inline image URLs:
@@ -65,4 +65,4 @@ Fetch one full article, including its rich-text `content`, author, cover image, 
 GET https://journal.undergraduatehub.com/api/partners/articles?slug=example-article
 ```
 
-Both responses are JSON. Listing responses contain `data` and `pagination` (`hasMore` and `nextOffset`); article responses contain one article in `data`. Each article includes a canonical `url` when `SITE_URL` is configured. The full article's image nodes have usable signed image URLs in `content`; cover and author images are provided as `cover_image_url` and `author.avatar_url`. Image URLs expire after 24 hours, so partners should refresh API data regularly rather than persist the image links. Responses allow cross-origin browser reads and are cached briefly. Attribute republished material to its author and link back to its `url`.
+Both responses are JSON. Listing responses contain `data` and `pagination` (`hasMore` and `nextOffset`); article responses contain one article in `data`. Each article includes a canonical `url` when `SITE_URL` is configured. Use `image_url` or `cover_image_url` for the cover image, `author.avatar_url` for the author photo, and the full article's `content` image nodes for inline image URLs. Image URLs expire after 24 hours, so partners should refresh API data regularly rather than persist the image links. Responses allow cross-origin browser reads and are cached briefly. Attribute republished material to its author and link back to its `url`.

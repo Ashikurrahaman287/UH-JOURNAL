@@ -6,7 +6,7 @@ type PartnerRequest = VercelRequest & {
   query?: Record<string, string | string[] | undefined>;
 };
 
-const maximumLimit = 24;
+const maximumLimit = 6;
 const maximumOffset = 100000;
 
 function setPublicHeaders(response: VercelResponse) {
@@ -111,6 +111,7 @@ export default async function handler(request: PartnerRequest, response: VercelR
       sendJson(response, 200, {
         data: {
           ...publicArticle,
+          image_url: article.cover_image_url,
           url: siteOrigin ? `${siteOrigin}/articles/${encodeURIComponent(article.slug)}` : null,
           content: makeImageUrlsPublic(content, imageUrls),
         },
@@ -125,7 +126,7 @@ export default async function handler(request: PartnerRequest, response: VercelR
       return;
     }
 
-    const limit = parseInteger(limitValue ?? null, 12, 1, maximumLimit);
+    const limit = parseInteger(limitValue ?? null, 6, 1, maximumLimit);
     const offset = parseInteger(offsetValue ?? null, 0, 0, maximumOffset);
     if (limit === null || offset === null) {
       sendJson(response, 400, {
@@ -138,6 +139,7 @@ export default async function handler(request: PartnerRequest, response: VercelR
     sendJson(response, 200, {
       data: page.articles.map((article) => ({
         ...article,
+        image_url: article.cover_image_url,
         url: siteOrigin ? `${siteOrigin}/articles/${encodeURIComponent(article.slug)}` : null,
       })),
       pagination: {

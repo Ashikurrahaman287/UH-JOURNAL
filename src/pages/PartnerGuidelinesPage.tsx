@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { usePageMeta } from "../lib/usePageMeta";
 
 const listExample = `const endpoint = "https://journal.undergraduatehub.com/api/partners/articles";
-const response = await fetch(\`\${endpoint}?limit=12&offset=0\`);
+const response = await fetch(\`\${endpoint}?limit=6&offset=0\`);
 
 if (!response.ok) {
   throw new Error("Journal articles could not be loaded");
@@ -12,6 +12,7 @@ const { data: articles, pagination } = await response.json();
 
 for (const article of articles) {
   console.log(article.title, article.author?.display_name, article.url);
+  console.log("Cover image:", article.image_url);
 }
 
 console.log("More articles:", pagination.hasMore);`;
@@ -48,8 +49,8 @@ export function PartnerGuidelinesPage() {
         </p>
         <pre><code>{listExample}</code></pre>
         <p className="information-paragraph">
-          Use <code>limit</code> from 1 to 24 and <code>offset</code> from 0 to 100000.
-          The default limit is 12. Continue while <code>pagination.hasMore</code> is true, using
+          Use <code>limit</code> from 1 to 6 and <code>offset</code> from 0 to 100000.
+          The default and maximum page size is 6. Continue while <code>pagination.hasMore</code> is true, using
           {" "}<code>pagination.nextOffset</code> for the next request.
         </p>
       </section>
@@ -69,7 +70,7 @@ export function PartnerGuidelinesPage() {
           <li>Only published articles are returned; drafts and hidden articles are not publicly available.</li>
           <li>Requests use <code>GET</code> and responses are JSON. Browser requests from other origins are allowed.</li>
           <li>Article content uses structured rich-text JSON. Image nodes contain a <code>src</code> URL suitable for displaying the image.</li>
-          <li>Cover images use <code>cover_image_url</code>; public author profiles include <code>display_name</code>, <code>username</code>, and optional <code>avatar_url</code>.</li>
+          <li>Cover images are available as both <code>image_url</code> and <code>cover_image_url</code>; public author profiles include <code>display_name</code>, <code>username</code>, and optional <code>avatar_url</code>.</li>
           <li>Image URLs are temporary and expire after 24 hours. Refresh API data regularly instead of saving those URLs permanently.</li>
           <li>Responses are briefly cached. Handle non-success HTTP responses, including 404 for an unknown or unpublished slug.</li>
         </ul>
