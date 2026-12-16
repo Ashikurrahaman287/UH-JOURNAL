@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { usePageMeta } from "../lib/usePageMeta";
 
-const listExample = `const endpoint = "https://YOUR-JOURNAL-DOMAIN/api/partners/articles";
+const listExample = `const endpoint = "https://journal.undergraduatehub.com/api/partners/articles";
 const response = await fetch(\`\${endpoint}?limit=12&offset=0\`);
 
 if (!response.ok) {
@@ -16,7 +16,7 @@ for (const article of articles) {
 
 console.log("More articles:", pagination.hasMore);`;
 
-const detailExample = `const endpoint = "https://YOUR-JOURNAL-DOMAIN/api/partners/articles";
+const detailExample = `const endpoint = "https://journal.undergraduatehub.com/api/partners/articles";
 const response = await fetch(\`\${endpoint}?slug=example-article\`);
 const { data: article } = await response.json();
 
@@ -45,7 +45,6 @@ export function PartnerGuidelinesPage() {
         <h2>List published articles</h2>
         <p className="information-paragraph">
           Request the endpoint below to get article summaries, public author details, cover images, and pagination.
-          Replace the domain with the Journal website domain.
         </p>
         <pre><code>{listExample}</code></pre>
         <p className="information-paragraph">

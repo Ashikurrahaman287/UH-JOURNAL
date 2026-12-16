@@ -56,13 +56,13 @@ Partners and other public websites can read published Journal articles from `GET
 List articles with optional pagination (default `limit=12`, maximum `limit=24`, `offset` from 0 to 100000):
 
 ```text
-GET https://your-journal-domain/api/partners/articles?limit=12&offset=0
+GET https://journal.undergraduatehub.com/api/partners/articles?limit=12&offset=0
 ```
 
 Fetch one full article, including its rich-text `content`, author, cover image, and inline image URLs:
 
 ```text
-GET https://your-journal-domain/api/partners/articles?slug=example-article
+GET https://journal.undergraduatehub.com/api/partners/articles?slug=example-article
 ```
 
 Both responses are JSON. Listing responses contain `data` and `pagination` (`hasMore` and `nextOffset`); article responses contain one article in `data`. Each article includes a canonical `url` when `SITE_URL` is configured. The full article's image nodes have usable signed image URLs in `content`; cover and author images are provided as `cover_image_url` and `author.avatar_url`. Image URLs expire after 24 hours, so partners should refresh API data regularly rather than persist the image links. Responses allow cross-origin browser reads and are cached briefly. Attribute republished material to its author and link back to its `url`.
