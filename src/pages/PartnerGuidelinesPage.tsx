@@ -11,8 +11,20 @@ if (!response.ok) {
 const { data: articles, pagination } = await response.json();
 
 for (const article of articles) {
-  console.log(article.title, article.author?.display_name, article.url);
-  console.log("Cover image:", article.image_url);
+  const card = document.createElement("article");
+  const imageUrl = article.image_url || article.cover_image_url;
+  if (imageUrl) {
+    const image = document.createElement("img");
+    image.src = imageUrl;
+    image.alt = article.title;
+    image.loading = "lazy";
+    card.append(image);
+  }
+  const title = document.createElement("a");
+  title.href = article.url;
+  title.textContent = article.title;
+  card.append(title);
+  document.querySelector("#journal-articles")?.append(card);
 }
 
 console.log("More articles:", pagination.hasMore);`;
@@ -69,6 +81,7 @@ export function PartnerGuidelinesPage() {
         <ul>
           <li>Only published articles are returned; drafts and hidden articles are not publicly available.</li>
           <li>Requests use <code>GET</code> and responses are JSON. Browser requests from other origins are allowed.</li>
+          <li>For article cards, set the image element's <code>src</code> to <code>image_url</code> (or <code>cover_image_url</code> as a fallback), not <code>cover_image_path</code>.</li>
           <li>Article content uses structured rich-text JSON. Image nodes contain a <code>src</code> URL suitable for displaying the image.</li>
           <li>Cover images are available as both <code>image_url</code> and <code>cover_image_url</code>; public author profiles include <code>display_name</code>, <code>username</code>, and optional <code>avatar_url</code>.</li>
           <li>Image URLs are temporary and expire after 24 hours. Refresh API data regularly instead of saving those URLs permanently.</li>
