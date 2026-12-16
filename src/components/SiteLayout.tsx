@@ -98,6 +98,7 @@ export function SiteLayout() {
               <Link to="/contact">Contact</Link>
               <Link to="/privacy">Privacy Policy</Link>
               <Link to="/terms">Terms</Link>
+              <Link to="/partner-guidelines">Article sharing guidelines</Link>
             </nav>
           </div>
           <div className="footer-column">

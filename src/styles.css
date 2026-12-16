@@ -1870,6 +1870,34 @@ p {
   line-height: 1.8;
 }
 
+.partner-guidelines section {
+  margin-top: 32px;
+}
+
+.partner-guidelines h2 {
+  margin-bottom: 10px;
+  color: var(--brand-primary);
+  font-family: var(--font-display);
+  font-size: 24px;
+}
+
+.partner-guidelines pre {
+  overflow-x: auto;
+  margin-block: 18px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--background-soft);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.partner-guidelines li {
+  margin-block: 10px;
+  color: #475467;
+}
+
 @media (max-width: 900px) {
   .article-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

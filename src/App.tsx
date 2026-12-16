@@ -12,6 +12,7 @@ import { HomePage } from "./pages/HomePage";
 import { InformationPage } from "./pages/InformationPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { PartnerGuidelinesPage } from "./pages/PartnerGuidelinesPage";
 import { ProfilePage } from "./pages/ProfilePage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { SignupPage } from "./pages/SignupPage";
@@ -44,6 +45,7 @@ export default function App() {
           <Route path="contact" element={<InformationPage />} />
           <Route path="privacy" element={<InformationPage />} />
           <Route path="terms" element={<InformationPage />} />
+          <Route path="partner-guidelines" element={<PartnerGuidelinesPage />} />
           <Route path="reset-password" element={<ResetPasswordPage />} />
           <Route element={<RedirectAuthenticatedMember />}>
             <Route path="login" element={<LoginPage />} />

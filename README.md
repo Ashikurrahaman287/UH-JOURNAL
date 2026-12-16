@@ -37,6 +37,7 @@ Vite explicitly exposes only the Supabase URL, publishable key, and site URL to 
 - `/categories/:slug` category articles
 - `/authors/:username` public author profile
 - `/about`, `/contact`, `/privacy`, `/terms` information pages
+- `/partner-guidelines` public instructions for fetching and displaying Journal articles
 - `/login` member email one-time-code sign-in
 - `/signup` member registration
 - `/profile` protected member profile and photo management
@@ -47,3 +48,21 @@ Vite explicitly exposes only the Supabase URL, publishable key, and site URL to 
 The public reading pages, member article editor, article reporting, identity verification, and administrator moderation dashboard use Supabase when configured. Member writing is server-side gated on administrator verification. Some legal/contact text is explicitly marked incomplete and must be reviewed before public launch. See [Supabase database setup](supabase/README.md) for required migrations, OTP email configuration, private server environment, and Auth provider settings.
 
 The Vercel `/robots.txt` and `/sitemap.xml` handlers use the Supabase publishable key and published/public RLS queries. Set `SITE_URL` in Vercel's runtime and build environments. Article metadata is updated in the browser; social crawlers that do not execute JavaScript may need a prerendering layer before launch.
+
+## Public partner article API
+
+Partners and other public websites can read published Journal articles from `GET /api/partners/articles`. No API key or account is required, and the endpoint does not expose write operations. It returns only published articles and public author details.
+
+List articles with optional pagination (default `limit=12`, maximum `limit=24`, `offset` from 0 to 100000):
+
+```text
+GET https://your-journal-domain/api/partners/articles?limit=12&offset=0
+```
+
+Fetch one full article, including its rich-text `content`, author, cover image, and inline image URLs:
+
+```text
+GET https://your-journal-domain/api/partners/articles?slug=example-article
+```
+
+Both responses are JSON. Listing responses contain `data` and `pagination` (`hasMore` and `nextOffset`); article responses contain one article in `data`. Each article includes a canonical `url` when `SITE_URL` is configured. The full article's image nodes have usable signed image URLs in `content`; cover and author images are provided as `cover_image_url` and `author.avatar_url`. Image URLs expire after 24 hours, so partners should refresh API data regularly rather than persist the image links. Responses allow cross-origin browser reads and are cached briefly. Attribute republished material to its author and link back to its `url`.
